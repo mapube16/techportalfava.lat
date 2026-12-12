@@ -53,7 +53,12 @@ export default defineRailway(() => {
     source: github(REPO, { checkSuites: false, rootDirectory: RAIZ }),
     // `npm run build` de la raiz = los tres guarda-railes + vite + prisma + nest.
     build: 'npm run build',
-    start: 'npm start',
+    // La credencial de owner existe en el servicio porque el preDeploy (`migrate deploy`)
+    // la necesita, y Railway da las mismas variables al preDeploy y al arranque. `env -u`
+    // la quita del proceso que atiende peticiones: si alguien llega a ejecutar codigo
+    // dentro de la app, no encuentra la llave del superusuario. APP_DB_PASSWORD no se
+    // quita porque es la misma contraseña que ya lleva DATABASE_URL.
+    start: 'env -u MIGRATE_DATABASE_URL npm start',
     deploy: {
       // Corre entre build y deploy, en un contenedor aparte. Si falla, Railway no
       // promociona y la version anterior sigue sirviendo.
@@ -86,6 +91,9 @@ export default defineRailway(() => {
       ENTRA_TENANT_ID: preserve(),
       MIGRATE_DATABASE_URL: preserve(),
       NOTIF_FROM: preserve(),
+      // Declarada aunque la app no envie correo: lo que este archivo omite, `apply` lo
+      // BORRA, y sin ella env.ts toma `console` y deja de exigir el resto de Graph.
+      NOTIF_TRANSPORT: preserve(),
       NPM_CONFIG_INCLUDE: preserve(),
       SEED_SUPERADMIN_EMAIL: preserve(),
       VITE_API_SCOPE: preserve(),
@@ -124,12 +132,14 @@ export default defineRailway(() => {
     // `preserve()` en TODAS, igual que la app: los valores viven en Railway.
     //
     // Lo intente primero con referencias (`app.env.DATABASE_URL`) y NO funciona: el DSL
-    // las acepta pero llegan VACIAS al servicio, y el build muere con
-    // «PrismaConfigEnvError: Cannot resolve environment variable: MIGRATE_DATABASE_URL»
-    // porque prisma.config.ts la exige ya en tiempo de compilacion. Los nombres y de
-    // donde sale cada valor estan en docs/ENV.md; este servicio necesita ademas las que
-    // no usa (SEED_SUPERADMIN_EMAIL, ENTRA_API_CLIENT_ID) porque `src/config/env.ts`
-    // valida el entorno ENTERO al arrancar.
+    // las acepta pero llegan VACIAS al servicio. Los nombres y de donde sale cada valor
+    // estan en docs/ENV.md; este servicio necesita ademas las que no usa
+    // (SEED_SUPERADMIN_EMAIL, ENTRA_API_CLIENT_ID) porque `src/config/env.ts` valida el
+    // entorno ENTERO al arrancar.
+    //
+    // SIN MIGRATE_DATABASE_URL a proposito: este servicio no migra, prisma.config.ts ya
+    // no la exige para compilar y env.ts tampoco para arrancar. Un cron con la llave del
+    // superusuario es un sitio mas desde donde se puede perder.
     env: {
       APP_BASE_URL: preserve(),
       APP_DB_PASSWORD: preserve(),
@@ -139,13 +149,13 @@ export default defineRailway(() => {
       ENTRA_MAIL_CLIENT_ID: preserve(),
       ENTRA_REQUIRED_SCOPE: preserve(),
       ENTRA_TENANT_ID: preserve(),
-      MIGRATE_DATABASE_URL: preserve(),
       NOTIF_FROM: preserve(),
+      // En produccion vale 'graph': el correo de verdad esta encendido. Sin declararla,
+      // `apply` la borraria y los avisos volverian en silencio a `console`.
+      NOTIF_TRANSPORT: preserve(),
       // Sin ella npm instala sin devDependencies y `tsx` no existe en el contenedor.
       NPM_CONFIG_INCLUDE: preserve(),
       SEED_SUPERADMIN_EMAIL: preserve(),
-      // Sin NOTIF_TRANSPORT: por defecto vale `console`. Ponerla a 'graph' enciende el
-      // envio de verdad, y es el unico cambio que hace falta para eso.
     },
   });
 
