@@ -9,3 +9,6 @@ export const ROLES = 'roles';
  * Admin asigne el rol Tecnico, que si puede (matriz §6).
  */
 export const Roles = (...roles: Role[]) => SetMetadata(ROLES, roles);
+
+/** A o S: ve a todos los tecnicos (`app.is_admin`) y puede usar el MCP. */
+export const esAdmin = (roles: readonly Role[]) => roles.some((r) => r === 'A' || r === 'S');

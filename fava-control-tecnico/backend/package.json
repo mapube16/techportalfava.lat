@@ -26,6 +26,7 @@
     "usuarios:tecnicos": "tsx scripts/crear-usuarios-tecnicos.ts"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@nestjs/common": "^11.1.28",
     "@nestjs/core": "^11.1.28",
     "@nestjs/platform-express": "^11.1.28",

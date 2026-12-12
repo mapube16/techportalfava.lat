@@ -3,6 +3,7 @@ import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient, type User } from '../../generated/prisma/client';
 import { env } from '../../config/env';
+import { esAdmin } from '../auth/roles.decorator';
 
 /** Cliente dentro de la transaccion-por-peticion: sin control de conexion ni tx anidada. */
 export type TxClient = Omit<
@@ -93,12 +94,12 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
    * a esta transaccion y no a la conexion, que vuelve al pool limpia.
    */
   conContexto<T>(quien: Quien, fn: (tx: TxClient) => Promise<T>): Promise<T> {
-    const esAdmin = quien.roles.some((r) => r === 'A' || r === 'S') ? 'on' : 'off';
+    const admin = esAdmin(quien.roles) ? 'on' : 'off';
     return this.base.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT
         set_config('app.user_id',       ${quien.id},                 TRUE),
         set_config('app.technician_id', ${quien.technicianId ?? ''}, TRUE),
-        set_config('app.is_admin',      ${esAdmin},                  TRUE)`;
+        set_config('app.is_admin',      ${admin},                    TRUE)`;
       const [fila] = await tx.$queryRaw<{ uid: string | null }[]>`
         SELECT current_setting('app.user_id', TRUE) AS uid`;
       if (fila?.uid !== quien.id) throw new Error('CONTEXTO_RLS_AUSENTE');

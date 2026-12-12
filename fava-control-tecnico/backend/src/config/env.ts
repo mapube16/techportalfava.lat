@@ -73,6 +73,21 @@ const envSchema = z
     NOTIF_TZ: z.string().min(1).default('America/Bogota'),
     /** Raiz publica de la app, para el enlace del correo. Obligatoria con `graph`. */
     APP_BASE_URL: z.string().optional(),
+
+    /**
+     * El servidor MCP que deja a Claude leer la app, APAGADO por defecto. Mismo enum
+     * cerrado que DEV_AUTH_ENABLED. Apagado, el modulo no se registra y /mcp da 404.
+     */
+    MCP_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    /**
+     * Token fijo de desarrollo y el usuario A o S en cuyo nombre actua. Temporales: se
+     * retiran cuando llegue el OAuth propio (fase 2 de la guia del MCP).
+     */
+    MCP_DEV_TOKEN: z.string().optional(),
+    MCP_DEV_EMAIL: z.email().optional(),
   })
   // Validacion cruzada: encender un modo sin lo que ese modo necesita no arranca.
   .superRefine((v, ctx) => {
@@ -82,6 +97,20 @@ const envSchema = z
         path: ['DEV_AUTH_PASSWORD'],
         message: `con DEV_AUTH_ENABLED=true es obligatoria y de ${DEV_AUTH_MIN_PASSWORD} caracteres o mas (no hay valor por defecto)`,
       });
+    }
+    if (v.MCP_ENABLED) {
+      if ((v.MCP_DEV_TOKEN ?? '').length < 32)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['MCP_DEV_TOKEN'],
+          message: 'con MCP_ENABLED=true es obligatorio y de 32 caracteres o mas',
+        });
+      if (!v.MCP_DEV_EMAIL)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['MCP_DEV_EMAIL'],
+          message: 'con MCP_ENABLED=true es obligatoria',
+        });
     }
     // Las tres que solo hacen falta para hablar con Graph. Se exigen al arrancar y no
     // en el primer envio: un cron que descubre a las 16:01 del viernes que le falta el

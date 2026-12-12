@@ -22,6 +22,7 @@ import { AuditModule } from './modules/audit/audit.module';
 import { WeeklyNotesModule } from './modules/weekly-notes/weekly-notes.module';
 import { KpisModule } from './modules/kpis/kpis.module';
 import { LiquidacionModule } from './modules/liquidacion/liquidacion.module';
+import { McpModule } from './modules/mcp/mcp.module';
 import { ProjectsModule } from './modules/projects/projects.module';
 import { TechniciansModule } from './modules/technicians/technicians.module';
 import { UsersModule } from './modules/users/users.module';
@@ -48,8 +49,9 @@ const staticRoot =
     // ponytail: registrado sin APP_GUARD. El unico endpoint que necesita limite es
     // POST /api/access-requests (Plan 01-03), que aplica @UseGuards(ThrottlerGuard).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 20 }]),
-    // Express 5: el comodin es {*path}, no *.
-    ServeStaticModule.forRoot({ rootPath: staticRoot, exclude: ['/api/{*path}'] }),
+    // Express 5: el comodin es {*path}, no *. /mcp fuera: un GET ahi tiene que llegar
+    // al 405 del MCP (o al 404 si esta apagado), no devolver el index.html de la SPA.
+    ServeStaticModule.forRoot({ rootPath: staticRoot, exclude: ['/api/{*path}', '/mcp'] }),
     PrismaModule,
     HealthModule,
     MeModule,
@@ -66,6 +68,8 @@ const staticRoot =
     // Login de desarrollo temporal: se REGISTRA o no. Sin el flag la ruta no
     // existe (404, no 401) y el keyset local no se carga (jwks.provider.ts).
     ...(env.DEV_AUTH_ENABLED ? [DevAuthModule] : []),
+    // Igual que el login de desarrollo: sin MCP_ENABLED=true, /mcp no existe.
+    ...(env.MCP_ENABLED ? [McpModule] : []),
   ],
   providers: [
     jwksProvider,

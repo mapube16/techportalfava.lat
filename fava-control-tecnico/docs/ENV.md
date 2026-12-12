@@ -36,6 +36,9 @@ fallo intermitente en producción).
 | `ENTRA_MAIL_CLIENT_ID` | no | — | Client ID del registro **dedicado al correo**. NO es `ENTRA_API_CLIENT_ID`. **Obligatoria con `graph`** |
 | `ENTRA_CLIENT_SECRET` | 🔴 sí | — | Secreto de ESE registro, para el flujo client-credentials de Graph. **Obligatoria con `graph`** |
 | `APP_BASE_URL` | no | — | Raíz pública de la app, para el enlace del correo. **Obligatoria con `graph`** |
+| `MCP_ENABLED` | no | `false` | **Solo local por ahora.** `true` registra el servidor MCP en `POST /mcp`. Solo acepta `true` o `false`; apagado, la ruta da 404. Railway no la tiene |
+| `MCP_DEV_TOKEN` | 🔴 sí | — | **Temporal.** Token fijo con el que Claude Code entra al MCP (`Authorization: Bearer …`). Obligatorio y de **32 caracteres o más** con el flag encendido. Se retira con el OAuth propio |
+| `MCP_DEV_EMAIL` | no | — | **Temporal.** Usuario en cuyo nombre actúa ese token. Tiene que existir, estar activo y tener rol A o S; se lee en cada llamada. Obligatorio con el flag encendido |
 
 **Por qué dos URLs de base de datos.** El rol que Railway entrega
 (`postgres`) es superusuario y dueño de las tablas: **salta RLS sin dejar ningún
