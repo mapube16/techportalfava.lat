@@ -13,7 +13,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { createTestApp, crearUsuario } from './helpers/app';
-import { CUR_TEST, ROL_TEST, disconnectAll, ownerClient, truncateAll } from './helpers/db';
+import { CUR_TEST, ROL_TEST, appClient, disconnectAll, ownerClient, truncateAll } from './helpers/db';
 import { crearOrden, crearProyecto } from './helpers/fixtures';
 import { signTestToken } from './helpers/tokens';
 
@@ -208,5 +208,26 @@ describe('auditoria: toda escritura deja rastro', () => {
     });
     await http().delete(`/api/orders/${o.id}`).set(auth(tokenAndrea)).expect(400);
     expect(await rastro('order', o.id)).toHaveLength(0);
+  });
+
+  // Arreglo 5: la politica `al_append` exige que el actor sea quien tiene la conexion.
+  // Directo contra el motor con fava_app, sin pasar por la app: es la defensa que queda
+  // si un servicio (o el MCP) se salta `registrar()`.
+  it('el motor rechaza un rastro firmado por otro, o sin contexto', async () => {
+    const OTRO = '99999999-9999-4999-8999-999999999999';
+    const insertar = (userId: string | null, actorId: string) =>
+      appClient.$transaction(async (tx) => {
+        if (userId) await tx.$executeRaw`SELECT set_config('app.user_id', ${userId}, TRUE)`;
+        await tx.$executeRaw`
+          INSERT INTO audit_log (id, actor_id, actor_name, entity, entity_id, action)
+          VALUES (gen_random_uuid(), ${actorId}::uuid, 'prueba', 'order', ${OTRO}::uuid, 'update')`;
+      });
+
+    await expect(insertar(andreaId, OTRO)).rejects.toThrow(/42501/);
+    await expect(insertar(null, andreaId)).rejects.toThrow(/42501/);
+    // Control: su propia firma si entra. Sin esto, las dos de arriba pasarian aunque el
+    // insert fallara por cualquier otro motivo.
+    await insertar(andreaId, andreaId);
+    expect(await rastro('order', OTRO)).toHaveLength(1);
   });
 });
