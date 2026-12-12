@@ -32,6 +32,12 @@ export function sinPrecio(o: unknown): unknown {
   return copia;
 }
 
+/** Las filas del rastro como las puede ver `u`: sin precio en el antes/despues si no tiene A. */
+export function rastroVisible<T extends { before: unknown; after: unknown }>(filas: T[], u: UserModel): T[] {
+  if (vePrecios(u)) return filas;
+  return filas.map((f) => ({ ...f, before: sinPrecio(f.before), after: sinPrecio(f.after) }));
+}
+
 /**
  * Quien no ve el precio tampoco lo escribe. Rechaza con nombre en vez de descartar en
  * silencio: aceptar `contractValue` y tirarlo dejaria creer al cliente que se guardo

@@ -1,15 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
-type Entidad =
-  | 'weekly_note'
-  | 'daily_entry'
-  | 'technician'
-  | 'project'
-  | 'order'
+/** Lo que puede tener rastro. Valores y no solo tipo: el MCP los valida como filtro. */
+export const ENTIDADES = [
+  'weekly_note',
+  'daily_entry',
+  'technician',
+  'project',
+  'order',
   /** La matriz de vendidos. `entityId` es la ORDEN: la celda no tiene identidad propia. */
-  | 'order_sold_days'
-  | 'user';
+  'order_sold_days',
+  'user',
+] as const;
+type Entidad = (typeof ENTIDADES)[number];
 
 /** Las acciones que el visor acepta como filtro (`audit.controller.ts`). */
 export const ACCIONES = [

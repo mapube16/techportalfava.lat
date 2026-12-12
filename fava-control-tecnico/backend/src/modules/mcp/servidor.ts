@@ -1,58 +1,121 @@
+import { HttpException, Logger } from '@nestjs/common';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import type { PrismaService, Quien } from '../../common/prisma/prisma.service';
+import type { AuditService } from '../../common/audit/audit.service';
+import type { PrismaService } from '../../common/prisma/prisma.service';
+import type { Role } from '../../generated/prisma/enums';
+import type { UserModel as User } from '../../generated/prisma/models';
+import type { DailyEntriesService } from '../daily-entries/daily-entries.service';
+import type { KpisService } from '../kpis/kpis.service';
+import type { ProjectsService } from '../projects/projects.service';
 import type { TechniciansService } from '../technicians/technicians.service';
+import type { WeeklyNotesService } from '../weekly-notes/weekly-notes.service';
+import { LECTURAS } from './tools/lectura.tools';
 
-/** Lo que las herramientas usan. Lo inyecta Nest una vez; cada servidor lo comparte. */
+/** Los servicios de la app que usan las herramientas. Los inyecta Nest una vez. */
 export interface Dependencias {
   prisma: PrismaService;
   tecnicos: TechniciansService;
+  proyectos: ProjectsService;
+  jornadas: DailyEntriesService;
+  notas: WeeklyNotesService;
+  kpis: KpisService;
+  auditoria: AuditService;
 }
 
-/** Minusculas y sin tildes: «lopez» encuentra a «José López». */
-const plano = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/\p{M}/gu, '')
-    .toLowerCase();
+/**
+ * Una herramienta de lectura, declarada: que pide, quien la ve y que servicio llama.
+ * Lo comun (contexto RLS, paginacion, errores y log) lo pone `crearServidorMcp`, asi
+ * que una herramienta nueva no puede olvidarlo.
+ */
+export interface Lectura<E extends z.ZodRawShape> {
+  nombre: string;
+  titulo: string;
+  /** Cuando usarla y cuando no, en dos o tres frases: es lo que lee el modelo. */
+  descripcion: string;
+  entrada: E;
+  /** Solo se registra para quien tenga alguno. Sin esto, para todo el que entra (A o S). */
+  roles?: Role[];
+  /** Devuelve una lista: se pagina con `limite` y `cursor` y la respuesta lleva el total. */
+  lista?: true;
+  /** El servicio no devuelve mas filas que estas: si llega justo, se avisa de que hay mas. */
+  tope?: number;
+  ejecutar: (args: z.infer<z.ZodObject<E>>, quien: User, d: Dependencias) => Promise<unknown>;
+}
+
+const PAGINA = {
+  limite: z.number().int().min(1).max(200).default(50).describe('Filas por pagina, 200 como mucho'),
+  cursor: z.string().regex(/^\d+$/).optional().describe('El `siguiente` de la respuesta anterior'),
+};
+
+/** Que corregir, por codigo de error. Un codigo que no esta aqui viaja solo. */
+const QUE_HACER: Record<string, string> = {
+  RANGO_INVALIDO: '`desde` va antes que `hasta`, con 31 dias como mucho entre ambas',
+  FECHA_INVALIDA: 'las fechas van como YYYY-MM-DD',
+  PROYECTO_NO_ENCONTRADO: 'busca el id con fava_buscar_proyectos',
+  CONTEXTO_RLS_AUSENTE: 'fallo de la conexion con la base; reintenta y, si se repite, avisa',
+};
+
+const log = new Logger('Mcp');
+const texto = (v: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(v) }] });
+
+// ponytail: pagina en memoria sobre lo que devuelve el servicio; a LIMIT/OFFSET en la
+// consulta si una herramienta llega a traer miles de filas.
+function pagina(filas: unknown[], { limite, cursor }: { limite: number; cursor?: string }, tope?: number) {
+  const desde = Number(cursor ?? 0);
+  const hasta = desde + limite;
+  return {
+    total: filas.length,
+    filas: filas.slice(desde, hasta),
+    siguiente: hasta < filas.length ? String(hasta) : null,
+    ...(tope !== undefined && filas.length >= tope
+      ? { aviso: `Se llego al tope de ${tope} filas: puede haber mas. Acota los filtros.` }
+      : {}),
+  };
+}
 
 /**
  * Fabrica: un McpServer nuevo por peticion, atado a quien llama. El SDK no sabe de
- * Nest ni de `req`, asi que cada herramienta cierra sobre `quien`. Lo caro (el pool,
- * los servicios) llega hecho y se comparte; lo que nace aqui es ligero y muere con la
+ * Nest ni de `req`, asi que cada herramienta cierra sobre `quien`; y el catalogo es el
+ * suyo (una herramienta con `roles` no aparece para quien no los tiene). Lo caro —el
+ * pool, los servicios— llega hecho y se comparte; lo que nace aqui muere con la
  * respuesta.
  *
- * Cada herramienta es una unidad de trabajo: `leer` abre `conContexto` con el RLS de
- * `quien`, llama al servicio y cierra antes de responder.
+ * Cada llamada es una unidad de trabajo: `conContexto` con el RLS de `quien`, el
+ * servicio dentro, y la respuesta despues de cerrar.
  */
-export function crearServidorMcp(quien: Quien, d: Dependencias): McpServer {
+export function crearServidorMcp(quien: User, d: Dependencias): McpServer {
   const server = new McpServer({ name: 'fava-control-tecnico', version: '1.0.0' });
-  const leer = async (fn: () => Promise<unknown>) => ({
-    content: [{ type: 'text' as const, text: JSON.stringify(await d.prisma.conContexto(quien, fn)) }],
-  });
 
-  server.registerTool(
-    'fava_buscar_tecnicos',
-    {
-      title: 'Buscar tecnicos',
-      description:
-        'Tecnicos de FAVA con su id, rol y si estan activos. Sirve para pasar de un ' +
-        'nombre al id que piden las demas herramientas.',
-      inputSchema: {
-        nombre: z.string().optional().describe('Parte del nombre; no distingue tildes ni mayusculas'),
-        activo: z.boolean().optional().describe('Sin el filtro salen activos e inactivos'),
+  for (const h of LECTURAS) {
+    if (h.roles && !h.roles.some((r) => quien.roles.includes(r))) continue;
+    server.registerTool(
+      h.nombre,
+      {
+        title: h.titulo,
+        description: h.descripcion,
+        inputSchema: h.lista ? { ...h.entrada, ...PAGINA } : h.entrada,
+        annotations: { readOnlyHint: true },
       },
-      annotations: { readOnlyHint: true },
-    },
-    ({ nombre, activo }) =>
-      leer(async () =>
-        // ponytail: filtro en memoria, son decenas; a un WHERE si llegan a miles.
-        (await d.tecnicos.listar())
-          .filter((t) => !nombre || plano(t.fullName).includes(plano(nombre)))
-          .filter((t) => activo === undefined || t.isActive === activo)
-          .map(({ id, fullName, roleTypeName, isActive }) => ({ id, fullName, roleTypeName, isActive })),
-      ),
-  );
+      async (args) => {
+        const t0 = Date.now();
+        try {
+          const r = await d.prisma.conContexto(quien, () => h.ejecutar(args, quien, d));
+          log.log(`${h.nombre} ok ${Date.now() - t0}ms`);
+          return texto(h.lista ? pagina(r as unknown[], args as { limite: number }, h.tope) : r);
+        } catch (e) {
+          // Los codigos de los servicios (HttpException) y el del contexto viajan; lo
+          // demas puede llevar detalles internos y se queda en el log.
+          const conocido = e instanceof HttpException || (e as Error)?.message === 'CONTEXTO_RLS_AUSENTE';
+          const codigo = conocido ? (e as Error).message : 'ERROR_INTERNO';
+          if (conocido) log.warn(`${h.nombre} ${codigo} ${Date.now() - t0}ms`);
+          else log.error(`${h.nombre} ${codigo} ${Date.now() - t0}ms`, (e as Error)?.stack);
+          const frase = QUE_HACER[codigo];
+          return { isError: true, content: [{ type: 'text' as const, text: frase ? `${codigo}: ${frase}` : codigo }] };
+        }
+      },
+    );
+  }
 
   return server;
 }

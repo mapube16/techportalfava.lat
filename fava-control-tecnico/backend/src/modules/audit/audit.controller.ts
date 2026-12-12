@@ -3,7 +3,7 @@ import { ACCIONES as LISTA_ACCIONES, AuditService } from '../../common/audit/aud
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { Roles } from '../../common/auth/roles.decorator';
 import type { UserModel } from '../../generated/prisma/models';
-import { sinPrecio, vePrecios } from '../projects/precios';
+import { rastroVisible } from '../projects/precios';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -58,7 +58,6 @@ export class AuditController {
     // El visor es de S, y S sin A no ve precios (precios.ts). El rastro de una orden
     // SI guarda su importe —sin el, corregir un valor no se podria deshacer—, asi que
     // se quita aqui, al leer, igual que los controladores de proyectos lo hacen al listar.
-    if (vePrecios(actor)) return filas;
-    return filas.map((f) => ({ ...f, before: sinPrecio(f.before), after: sinPrecio(f.after) }));
+    return rastroVisible(filas, actor);
   }
 }

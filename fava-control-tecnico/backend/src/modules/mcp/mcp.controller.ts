@@ -1,11 +1,16 @@
 import { Controller, Get, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Request, Response } from 'express';
+import { AuditService } from '../../common/audit/audit.service';
 import { Public } from '../../common/auth/public.decorator';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { DailyEntriesService } from '../daily-entries/daily-entries.service';
+import { KpisService } from '../kpis/kpis.service';
+import { ProjectsService } from '../projects/projects.service';
 import { TechniciansService } from '../technicians/technicians.service';
+import { WeeklyNotesService } from '../weekly-notes/weekly-notes.service';
 import { McpAuthGuard } from './mcp-auth.guard';
-import { crearServidorMcp } from './servidor';
+import { type Dependencias, crearServidorMcp } from './servidor';
 
 /**
  * Streamable HTTP SIN sesion, como el ejemplo stateless del SDK: cada POST trae su
@@ -19,14 +24,23 @@ import { crearServidorMcp } from './servidor';
 @Public()
 @UseGuards(McpAuthGuard)
 export class McpController {
+  private readonly d: Dependencias;
+
   constructor(
-    private readonly prisma: PrismaService,
-    private readonly tecnicos: TechniciansService,
-  ) {}
+    prisma: PrismaService,
+    tecnicos: TechniciansService,
+    proyectos: ProjectsService,
+    jornadas: DailyEntriesService,
+    notas: WeeklyNotesService,
+    kpis: KpisService,
+    auditoria: AuditService,
+  ) {
+    this.d = { prisma, tecnicos, proyectos, jornadas, notas, kpis, auditoria };
+  }
 
   @Post()
   async atender(@Req() req: Request, @Res() res: Response): Promise<void> {
-    const server = crearServidorMcp(req.mcpUser!, { prisma: this.prisma, tecnicos: this.tecnicos });
+    const server = crearServidorMcp(req.mcpUser!, this.d);
     // JSON y no un stream SSE: las herramientas responden de una vez.
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

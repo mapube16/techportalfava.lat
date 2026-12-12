@@ -8,5 +8,6 @@ import { SoldDaysService } from './sold-days.service';
 @Module({
   controllers: [ProjectsController, OrdersController],
   providers: [ProjectsService, SoldDaysService, OrdersService],
+  exports: [ProjectsService], // lo lee el MCP
 })
 export class ProjectsModule {}

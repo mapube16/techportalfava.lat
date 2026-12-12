@@ -292,9 +292,16 @@ export class WeeklyNotesService {
    * Salvo cuando quien pregunta es admin Y técnico a la vez — ahí RLS no acota y el
    * `technicianId` explícito es lo que hace que «mis notas» sean las suyas.
    */
-  async listar(status?: string, technicianId?: string) {
+  async listar(status?: string, technicianId?: string, semana?: string) {
     const filas = await this.prisma.client.weeklyNote.findMany({
-      where: { ...(status ? { status } : {}), ...(technicianId ? { technicianId } : {}) },
+      where: {
+        ...(status ? { status } : {}),
+        ...(technicianId ? { technicianId } : {}),
+        // En la consulta y no despues: filtrar sobre las 200 mas recientes diria «no hay»
+        // de una semana vieja que simplemente no cupo.
+        // `semana` es cualquier dia de ella: la nota se guarda con su lunes.
+        ...(semana ? { weekStart: aDate(lunesDe(semana)) } : {}),
+      },
       select: NOTA,
       orderBy: [{ weekStart: 'desc' }, { id: 'asc' }],
       take: 200,

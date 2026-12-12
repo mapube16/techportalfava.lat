@@ -16,7 +16,7 @@ const FASES: Phase[] = ['MONTAJE', 'COLLAUDO'];
  * primer tecnico de la hoja es maquetacion, no su cuota. Por eso aqui la fila de la
  * matriz es (rol, fase) y nunca (tecnico, rol, fase).
  */
-const delta = (sold: number, executed: number): number => sold - executed;
+export const delta = (sold: number, executed: number): number => sold - executed;
 
 export interface FilaMatriz {
   roleTypeId: string;

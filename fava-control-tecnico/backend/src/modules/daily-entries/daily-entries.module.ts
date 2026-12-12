@@ -12,5 +12,6 @@ import { GastosService } from './gastos.service';
 @Module({
   controllers: [DailyEntriesController, AdminDailyEntriesController, GastosController],
   providers: [DailyEntriesService, GastosService],
+  exports: [DailyEntriesService], // lo lee el MCP
 })
 export class DailyEntriesModule {}
