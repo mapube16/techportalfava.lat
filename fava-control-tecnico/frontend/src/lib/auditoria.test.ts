@@ -8,6 +8,11 @@ const t: Voz = {
   aud_submit: 'envió', aud_approve: 'aprobó', aud_return: 'devolvió', aud_reopen: 'reabrió',
   aud_sign: 'firmó', aud_update: 'editó', aud_deactivate: 'baja', aud_reactivate: 'alta',
   aud_role: 'rol', aud_added: 'añadió', aud_removed: 'quitó', aud_changed: 'cambió',
+  aud_order_create: 'orden+', aud_order_update: 'orden~', aud_order_delete: 'orden-',
+  aud_project_create: 'proyecto+', aud_project_update: 'proyecto~', aud_project_deactivate: 'proyecto off',
+  aud_sold_update: 'vendidos~', aud_user_create: 'usuario+', aud_user_update: 'usuario~',
+  aud_user_deactivate: 'usuario off', aud_tech_create: 'técnico+', aud_tech_update: 'técnico~',
+  aud_entry_update: 'jornada~',
   expenses: 'Gastos', advances: 'Anticipo',
 };
 
@@ -71,6 +76,21 @@ describe('describir', () => {
     const a = { entity: 'technician', action: 'deactivate', before: undefined, after: { isActive: false } };
     assert.equal(describir(a, t), 'baja');
     assert.equal(describir({ ...a, action: 'update', after: { isActive: true } }, t), 'alta');
+  });
+
+  it('editar un técnico no se lee como reactivarlo', () => {
+    const a = { entity: 'technician', action: 'update', before: { fullName: 'A' }, after: { fullName: 'B' } };
+    assert.equal(describir(a, t), 'técnico~');
+  });
+
+  it('fuera de las notas, la frase sale de la entidad: «editó» no es siempre una nota', () => {
+    const fila = (entity: string, action: string) => ({ entity, action, before: null, after: null });
+    assert.equal(describir(fila('order', 'update'), t), 'orden~');
+    assert.equal(describir(fila('order', 'delete'), t), 'orden-');
+    assert.equal(describir(fila('project', 'deactivate'), t), 'proyecto off');
+    assert.equal(describir(fila('order_sold_days', 'update'), t), 'vendidos~');
+    assert.equal(describir(fila('user', 'create'), t), 'usuario+');
+    assert.equal(describir(fila('daily_entry', 'update'), t), 'jornada~');
   });
 
   it('un payload sin la forma esperada no rompe la pantalla', () => {

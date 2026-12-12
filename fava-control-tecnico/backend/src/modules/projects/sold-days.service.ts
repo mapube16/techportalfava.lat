@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { Phase } from '../../generated/prisma/enums';
 
@@ -63,7 +64,10 @@ const clave = (orderId: string | null, roleTypeId: string, phase: Phase | null) 
  */
 @Injectable()
 export class SoldDaysService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /**
    * Escritura por celda. `PUT` con el valor ABSOLUTO sobre la clave natural
@@ -115,6 +119,15 @@ export class SoldDaysService {
           update: { soldDays, updatedById: actorId },
           select: { id: true },
         });
+      });
+      // La celda no tiene identidad propia (se colapsa y se recrea): el rastro cuelga
+      // de la orden y dice de que casilla habla.
+      await this.audit.registrar({
+        entity: 'order_sold_days',
+        entityId: orderId,
+        action: 'update',
+        before: lineas.length ? { roleTypeId, phase, soldDays: actual } : null,
+        after: { roleTypeId, phase, soldDays },
       });
     }
 

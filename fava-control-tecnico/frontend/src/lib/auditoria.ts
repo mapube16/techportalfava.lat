@@ -38,6 +38,19 @@ export interface Voz {
   aud_added: string;
   aud_removed: string;
   aud_changed: string;
+  aud_order_create: string;
+  aud_order_update: string;
+  aud_order_delete: string;
+  aud_project_create: string;
+  aud_project_update: string;
+  aud_project_deactivate: string;
+  aud_sold_update: string;
+  aud_user_create: string;
+  aud_user_update: string;
+  aud_user_deactivate: string;
+  aud_tech_create: string;
+  aud_tech_update: string;
+  aud_entry_update: string;
   expenses: string;
   advances: string;
 }
@@ -112,6 +125,19 @@ const editado = (a: Fila, t: Voz): string => {
 };
 
 /**
+ * Todo lo que no es una nota: una frase por entidad y acción. Las notas siguen por su
+ * verbo, abajo, porque su `update` mira dentro del payload (gastos, cargo).
+ */
+const FRASE: Record<string, Partial<Record<string, keyof Voz>>> = {
+  order: { create: 'aud_order_create', update: 'aud_order_update', delete: 'aud_order_delete' },
+  project: { create: 'aud_project_create', update: 'aud_project_update', deactivate: 'aud_project_deactivate' },
+  order_sold_days: { update: 'aud_sold_update' },
+  user: { create: 'aud_user_create', update: 'aud_user_update', deactivate: 'aud_user_deactivate' },
+  technician: { create: 'aud_tech_create', update: 'aud_tech_update' },
+  daily_entry: { update: 'aud_entry_update' },
+};
+
+/**
  * Qué pasó, en una frase.
  *
  * El verbo ya cuenta la transición de estado, así que `status: submitted → approved`
@@ -119,10 +145,14 @@ const editado = (a: Fila, t: Voz): string => {
  * lado, que es donde se lee, y no en una columna propia vacía en las demás filas.
  */
 export const describir = (a: Fila, t: Voz): string => {
-  if (a.entity === 'technician')
-    return a.action === 'deactivate' || campo(a.after, 'isActive') === false
-      ? t.aud_deactivate
-      : t.aud_reactivate;
+  // La baja y el alta de un técnico se distinguen por el campo: las filas viejas de
+  // reactivación son `update` con `isActive: true`, igual que las nuevas.
+  if (a.entity === 'technician') {
+    if (a.action === 'deactivate' || campo(a.after, 'isActive') === false) return t.aud_deactivate;
+    if (campo(a.after, 'isActive') === true) return t.aud_reactivate;
+  }
+  const frase = FRASE[a.entity]?.[a.action];
+  if (frase) return t[frase];
 
   switch (a.action) {
     case 'submit':

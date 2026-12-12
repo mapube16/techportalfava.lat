@@ -77,7 +77,6 @@ function firma(v: unknown, campo: string): FirmaEntrada {
   };
 }
 
-const quien = (u: UserModel) => ({ id: u.id, name: u.displayName });
 
 /**
  * NOTA-02: una ruta POR TRANSICION. No hay `PATCH /:id { status }` a proposito — con
@@ -204,49 +203,49 @@ export class WeeklyNotesController {
   @Roles('T')
   enviar(@CurrentUser() actor: UserModel, @Body() body: Cuerpo) {
     if (!actor.technicianId) throw new BadRequestException('USUARIO_SIN_TECNICO');
-    return this.service.enviarSemana(quien(actor), actor.technicianId, texto(body?.weekStart, 'SEMANA'));
+    return this.service.enviarSemana(actor.technicianId, texto(body?.weekStart, 'SEMANA'));
   }
 
   @Post(':id/approve')
   @Roles('A', 'S')
-  aprobar(@CurrentUser() actor: UserModel, @Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
+  aprobar(@Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
     // CAT-06: aprobar en nombre de un tecnico dado de baja deja rastro de en nombre
     // de QUIEN, que es justo lo que el requisito pide poder auditar.
     const onBehalfOfId = body?.onBehalfOfId;
     if (onBehalfOfId !== undefined && onBehalfOfId !== null && (typeof onBehalfOfId !== 'string' || !UUID.test(onBehalfOfId)))
       throw new BadRequestException('ON_BEHALF_OF_INVALIDO');
-    return this.service.approve(quien(actor), id, esperado(body), (onBehalfOfId as string) ?? null);
+    return this.service.approve(id, esperado(body), (onBehalfOfId as string) ?? null);
   }
 
   /** NOTA-03: sin comentario no se devuelve. Tambien lo impide un CHECK del motor. */
   @Post(':id/return')
   @Roles('A', 'S')
-  devolver(@CurrentUser() actor: UserModel, @Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
-    return this.service.return_(quien(actor), id, texto(body?.reason, 'COMENTARIO'), esperado(body));
+  devolver(@Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
+    return this.service.return_(id, texto(body?.reason, 'COMENTARIO'), esperado(body));
   }
 
   /** Desaprobar: Admin o Super Admin, siempre con motivo. Antes era solo de S y sin boton. */
   @Post(':id/reopen')
   @Roles('A', 'S')
-  reabrir(@CurrentUser() actor: UserModel, @Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
-    return this.service.reopen(quien(actor), id, texto(body?.reason, 'MOTIVO'), esperado(body));
+  reabrir(@Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
+    return this.service.reopen(id, texto(body?.reason, 'MOTIVO'), esperado(body));
   }
 
   /** Cerrar sin firma (tecnico de baja, o corregida a mano por la admin). Con motivo. */
   @Post(':id/close')
   @Roles('A', 'S')
-  cerrar(@CurrentUser() actor: UserModel, @Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
-    return this.service.close(quien(actor), id, texto(body?.reason, 'MOTIVO'), esperado(body));
+  cerrar(@Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
+    return this.service.close(id, texto(body?.reason, 'MOTIVO'), esperado(body));
   }
 
   /** NOTA-09: el cargo de ESA semana. Recurso aparte, como los dias vendidos. */
   @Put(':id/role')
   @Roles('A', 'S')
-  fijarCargo(@CurrentUser() actor: UserModel, @Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
+  fijarCargo(@Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
     const v = body?.roleTypeId;
     if (v !== null && (typeof v !== 'string' || !UUID.test(v)))
       throw new BadRequestException('ROL_TECNICO_INVALIDO');
-    return this.service.fijarCargo(quien(actor), id, v as string | null);
+    return this.service.fijarCargo(id, v as string | null);
   }
 
   // ── NOTA-08b: comprobantes de gasto ──
@@ -312,9 +311,8 @@ export class WeeklyNotesController {
   /** NOTA-08: recurso aparte, como el cargo — y con el mismo candado (se bloquea al firmar). */
   @Put(':id/expenses')
   @Roles('T')
-  fijarGastos(@CurrentUser() actor: UserModel, @Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
+  fijarGastos(@Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
     return this.service.gastos(
-      quien(actor),
       id,
       gastos(body?.gastosTecnico, 'GASTOS_TECNICO'),
       gastos(body?.anticiposCliente, 'ANTICIPOS_CLIENTE'),
@@ -327,8 +325,8 @@ export class WeeklyNotesController {
    */
   @Post(':id/sign')
   @Roles('T')
-  firmar(@CurrentUser() actor: UserModel, @Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo, @Req() req: Request) {
-    return this.service.firmar(quien(actor), id, {
+  firmar(@Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo, @Req() req: Request) {
+    return this.service.firmar(id, {
       technician: firma(body?.technician, 'FIRMA_TECNICO'),
       // Si viene, se valida igual de duro; si no viene, no pasa nada. El cliente firma
       // el papel impreso, no el movil del tecnico.

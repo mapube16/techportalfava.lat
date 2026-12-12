@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { Phase } from '../../generated/prisma/enums';
 import { OrdersService } from './orders.service';
@@ -116,6 +117,7 @@ export class ProjectsService {
     private readonly prisma: PrismaService,
     private readonly soldDays: SoldDaysService,
     private readonly orders: OrdersService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -198,23 +200,25 @@ export class ProjectsService {
 
   /** `createdById` es rastro de autoria y no tiene FK declarada (decision de 02-01). */
   async crear(actorId: string, data: Required<Omit<DatosProyecto, 'isActive' | 'currentPhase'>>) {
-    return this.plano(
-      await this.intentar(() =>
-        this.prisma.client.project.create({
-          data: { ...data, createdById: actorId },
-          select: DETALLE,
-        }),
-      ),
+    const creado = await this.intentar(() =>
+      this.prisma.client.project.create({
+        data: { ...data, createdById: actorId },
+        select: DETALLE,
+      }),
     );
+    await this.audit.registrar({ entity: 'project', entityId: creado.id, action: 'create', after: data });
+    return this.plano(creado);
   }
 
   /** Sirve al PATCH de datos y al de baja: desactivar es un campo, no otra operacion. */
   async editar(id: string, data: DatosProyecto) {
-    return this.plano(
-      await this.intentar(() =>
-        this.prisma.client.project.update({ where: { id }, data, select: DETALLE }),
-      ),
+    const antes = await this.prisma.client.project.findUnique({ where: { id }, select: DETALLE });
+    if (!antes) throw new NotFoundException('PROYECTO_NO_ENCONTRADO');
+    const editado = await this.intentar(() =>
+      this.prisma.client.project.update({ where: { id }, data, select: DETALLE }),
     );
+    await this.audit.registrarEdicion('project', id, antes, data, data.isActive === false ? 'deactivate' : 'update');
+    return this.plano(editado);
   }
 
   /**

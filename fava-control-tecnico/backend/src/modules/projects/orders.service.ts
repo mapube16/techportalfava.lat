@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { soloConPrecio } from './precios';
 
@@ -61,7 +62,10 @@ const plano = <T extends { contractValue: Dinero }>(o: T) => ({ ...o, contractVa
  */
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /** `conPrecio` = quien pide tiene rol A (ver precios.ts). Sin el, la fila sale sin importe ni moneda. */
   async listar(projectId: string, conPrecio: boolean): Promise<OrdenPublica[]> {
@@ -81,16 +85,25 @@ export class OrdersService {
 
     const resuelto = await this.resolverModelo(soloConPrecio(datos, conPrecio));
     const data = { ...resuelto, label: datos.label, projectId };
-    if (!conPrecio)
-      return this.intentar(() => this.prisma.client.order.create({ data, select: ORDEN_SIN_PRECIO }));
-    return plano(await this.intentar(() => this.prisma.client.order.create({ data, select: ORDEN })));
+    const creada = conPrecio
+      ? plano(await this.intentar(() => this.prisma.client.order.create({ data, select: ORDEN })))
+      : await this.intentar(() => this.prisma.client.order.create({ data, select: ORDEN_SIN_PRECIO }));
+    await this.audit.registrar({ entity: 'order', entityId: creada.id, action: 'create', after: data });
+    return creada;
   }
 
   async editar(id: string, datos: DatosOrden, conPrecio: boolean): Promise<OrdenPublica> {
     const data = await this.resolverModelo(soloConPrecio(datos, conPrecio));
-    if (!conPrecio)
-      return this.intentar(() => this.prisma.client.order.update({ where: { id }, data, select: ORDEN_SIN_PRECIO }));
-    return plano(await this.intentar(() => this.prisma.client.order.update({ where: { id }, data, select: ORDEN })));
+    // El antes va CON precio aunque quien edita no tenga A: el rastro guarda lo que
+    // habia y el visor lo oculta al leer (audit.controller.ts). Quien no tiene A no
+    // puede mandar precio, asi que su edicion nunca lo cambia.
+    const antes = await this.prisma.client.order.findUnique({ where: { id }, select: ORDEN });
+    if (!antes) throw new NotFoundException('ORDEN_NO_ENCONTRADA');
+    const editada = conPrecio
+      ? plano(await this.intentar(() => this.prisma.client.order.update({ where: { id }, data, select: ORDEN })))
+      : await this.intentar(() => this.prisma.client.order.update({ where: { id }, data, select: ORDEN_SIN_PRECIO }));
+    await this.audit.registrarEdicion('order', id, plano(antes), data);
+    return editada;
   }
 
   /**
@@ -135,7 +148,8 @@ export class OrdersService {
   async eliminar(id: string) {
     const c = this.prisma.client;
     const [orden, jornadas, vendidos] = await Promise.all([
-      c.order.findUnique({ where: { id }, select: { id: true } }),
+      // Sin `select`: la fila entera va al rastro, que es lo que permite deshacer el borrado.
+      c.order.findUnique({ where: { id } }),
       c.dailyEntry.count({ where: { orderId: id } }),
       c.orderSoldDays.count({ where: { orderId: id } }),
     ]);
@@ -144,6 +158,7 @@ export class OrdersService {
     if (vendidos > 0) throw new BadRequestException('ORDEN_CON_DIAS_VENDIDOS');
 
     await c.order.delete({ where: { id } });
+    await this.audit.registrar({ entity: 'order', entityId: id, action: 'delete', before: plano(orden) });
     return { id };
   }
 

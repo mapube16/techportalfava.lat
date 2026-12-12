@@ -5,6 +5,7 @@ import { PrismaService, als } from './prisma.service';
 /** Lo que el guard de auth (Plan 01-03) deja en la peticion. */
 interface RequestUser {
   id: string;
+  displayName: string;
   technicianId?: string | null;
   roles: string[];
 }
@@ -41,7 +42,9 @@ export class RlsInterceptor implements NestInterceptor {
           set_config('app.user_id',       ${u.id},                 TRUE),
           set_config('app.technician_id', ${u.technicianId ?? ''}, TRUE),
           set_config('app.is_admin',      ${isAdmin},              TRUE)`;
-        return als.run(tx, () => lastValueFrom(next.handle()));
+        return als.run({ tx, actor: { id: u.id, name: u.displayName } }, () =>
+          lastValueFrom(next.handle()),
+        );
       }),
     );
   }

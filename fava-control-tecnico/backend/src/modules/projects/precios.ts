@@ -18,6 +18,21 @@ import type { UserModel } from '../../generated/prisma/models';
 export const vePrecios = (u: UserModel): boolean => u.roles.includes('A');
 
 /**
+ * El precio fuera del antes/después de un rastro, para quien no tiene A.
+ *
+ * Aquí SÍ va por omisión y no por proyección: el rastro es JSON que escribió cada
+ * servicio, no una fila con `select`. ponytail: cubre las dos columnas de precio que
+ * existen; una tercera tendría que añadirse aquí también.
+ */
+export function sinPrecio(o: unknown): unknown {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return o;
+  const copia = { ...(o as Record<string, unknown>) };
+  delete copia.contractValue;
+  delete copia.currencyCode;
+  return copia;
+}
+
+/**
  * Quien no ve el precio tampoco lo escribe. Rechaza con nombre en vez de descartar en
  * silencio: aceptar `contractValue` y tirarlo dejaria creer al cliente que se guardo
  * (mismo criterio que `CAMPO_CALCULADO_NO_ADMITIDO`). Pura, para probarla sin BD.

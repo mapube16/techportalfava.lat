@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { UserModel } from '../../generated/prisma/models';
-import { soloConPrecio, vePrecios } from './precios';
+import { sinPrecio, soloConPrecio, vePrecios } from './precios';
 
 const con = (roles: UserModel['roles']) => ({ roles }) as UserModel;
 
@@ -31,5 +31,16 @@ describe('soloConPrecio: quien no ve el precio tampoco lo escribe', () => {
   it('sin permiso, el importe o la moneda se rechazan con nombre (incluso a null)', () => {
     expect(() => soloConPrecio({ contractValue: 100 }, false)).toThrow(BadRequestException);
     expect(() => soloConPrecio({ currencyCode: null }, false)).toThrow('PRECIO_SOLO_ADMIN');
+  });
+});
+
+describe('sinPrecio: el rastro de una orden, para quien no tiene A', () => {
+  it('quita importe y moneda y deja lo demas', () => {
+    expect(sinPrecio({ label: 'CTA 1000', contractValue: 105000, currencyCode: 'EUR' })).toEqual({ label: 'CTA 1000' });
+  });
+
+  it('no toca lo que no es un objeto (el before de una creacion es null)', () => {
+    expect(sinPrecio(null)).toBeNull();
+    expect(sinPrecio([1])).toEqual([1]);
   });
 });

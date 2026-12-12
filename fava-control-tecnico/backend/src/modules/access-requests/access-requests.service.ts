@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { EntraIdentity } from '../../common/auth/entra.guard';
+import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { EmploymentType } from '../../generated/prisma/enums';
 import type { UserModel } from '../../generated/prisma/models';
@@ -20,7 +21,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class AccessRequestsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   /**
    * La identidad sale SIEMPRE del token, nunca del body: si no, cualquiera
@@ -73,23 +77,24 @@ export class AccessRequestsService {
     if (solicitud.status !== 'pending') throw new ConflictException('SOLICITUD_YA_RESUELTA');
 
     try {
-      const tecnico = await this.prisma.client.technician.create({
-        data: {
-          fullName: solicitud.displayName,
-          roleTypeId,
-          employmentType: employmentType as EmploymentType,
-        },
+      const datosTecnico = {
+        fullName: solicitud.displayName,
+        roleTypeId,
+        employmentType: employmentType as EmploymentType,
+      };
+      const tecnico = await this.prisma.client.technician.create({ data: datosTecnico, select: { id: true } });
+      const datosUsuario = {
+        email: solicitud.email,
+        displayName: solicitud.displayName,
+        roles: ['T' as const],
+        technicianId: tecnico.id,
+      };
+      const usuario = await this.prisma.client.user.create({
+        data: { ...datosUsuario, entraOid: solicitud.entraOid },
         select: { id: true },
       });
-      await this.prisma.client.user.create({
-        data: {
-          email: solicitud.email,
-          displayName: solicitud.displayName,
-          roles: ['T'],
-          entraOid: solicitud.entraOid,
-          technicianId: tecnico.id,
-        },
-      });
+      await this.audit.registrar({ entity: 'technician', entityId: tecnico.id, action: 'create', after: datosTecnico });
+      await this.audit.registrar({ entity: 'user', entityId: usuario.id, action: 'create', after: datosUsuario });
     } catch (e) {
       const codigo = (e as { code?: string })?.code;
       // P2002 = el email (o el oid) ya tiene usuario; P2003 = la especialidad no existe.

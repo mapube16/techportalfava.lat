@@ -33,6 +33,8 @@ const ACCION: Record<string, [icono: string, color: string]> = {
   reopen: ['ureturn', 'text-sent'],
   update: ['pencil', 'text-ink-2'],
   deactivate: ['x', 'text-warn'],
+  create: ['plus', 'text-ok'],
+  delete: ['x', 'text-warn'],
 };
 
 /** Fecha y hora LOCALES: el instante viene en ISO y aquí sí manda el reloj del lector. */
@@ -122,8 +124,12 @@ function Enlace({ texto, ruta, busca, nota = null, className = '' }: {
  */
 const destino = (a: AuditRow): [Route, string] | null => {
   if (!a.entityLabel) return null;
-  if (a.entity === 'weekly_note') return ['allnotes', a.entityLabel.split(' · ')[0]];
+  // La etiqueta de una orden (y de su matriz de vendidos) también empieza por el proyecto.
+  if (a.entity === 'weekly_note' || a.entity === 'order' || a.entity === 'order_sold_days')
+    return [a.entity === 'weekly_note' ? 'allnotes' : 'projects', a.entityLabel.split(' · ')[0]];
+  if (a.entity === 'project') return ['projects', a.entityLabel];
   if (a.entity === 'technician') return ['techs', a.entityLabel];
+  if (a.entity === 'user') return ['users', a.entityLabel];
   return null;
 };
 
@@ -175,14 +181,18 @@ function Filtros({
   setHasta: (v: string) => void;
   t: Dict;
 }) {
+  // Las cinco primeras solo existen en notas; las otras cruzan todas las entidades, y
+  // por eso llevan nombre genérico y no la frase de una sola («Editó la nota»).
   const acciones: [string, string][] = [
     ['submit', t.aud_submit],
     ['approve', t.aud_approve],
     ['return', t.aud_return],
     ['reopen', t.aud_reopen],
     ['sign', t.aud_sign],
-    ['update', t.aud_update],
-    ['deactivate', t.aud_deactivate],
+    ['create', t.aud_f_create],
+    ['update', t.aud_f_update],
+    ['deactivate', t.aud_f_deactivate],
+    ['delete', t.aud_f_delete],
   ];
   const puesto = accion || desde || hasta;
   const campo = (etiqueta: string, control: ReactNode) => (

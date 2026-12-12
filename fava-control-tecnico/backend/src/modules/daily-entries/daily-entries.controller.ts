@@ -206,7 +206,6 @@ export class DailyEntriesController {
   }
 }
 
-const quien = (u: UserModel) => ({ id: u.id, name: u.displayName });
 
 /**
  * La bitacora de OTRO, para la admin. Andrea corrige dias y agrega los que el tecnico
@@ -232,20 +231,18 @@ export class AdminDailyEntriesController {
 
   @Put()
   guardarVarios(
-    @CurrentUser() actor: UserModel,
     @Param('technicianId', ParseUUIDPipe) technicianId: string,
     @Body() body: Cuerpo,
   ) {
-    return this.service.guardarVarios(technicianId, dias(body?.days), jornada(body), quien(actor));
+    return this.service.guardarVarios(technicianId, dias(body?.days), jornada(body), true);
   }
 
   @Put(':date')
   guardar(
-    @CurrentUser() actor: UserModel,
     @Param('technicianId', ParseUUIDPipe) technicianId: string,
     @Param('date') date: string,
     @Body() body: Cuerpo,
   ) {
-    return this.service.guardar(technicianId, date, jornada(body), quien(actor));
+    return this.service.guardar(technicianId, date, jornada(body), true);
   }
 }

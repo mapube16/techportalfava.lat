@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { NotificationsService } from '../../common/notifications/notifications.service';
 import type { EmploymentType } from '../../generated/prisma/enums';
@@ -63,6 +64,7 @@ export class TechniciansService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notif: NotificationsService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -105,6 +107,13 @@ export class TechniciansService {
             },
             select: { id: true, email: true, displayName: true, lang: true },
           });
+    if (t.user?.id == null)
+      await this.audit.registrar({
+        entity: 'user',
+        entityId: usuario.id,
+        action: 'create',
+        after: { email: usuario.email, displayName: usuario.displayName, roles: ['T'], technicianId: t.id },
+      });
 
     await this.notif.invitar({ userId: usuario.id, ...usuario }, invitadoPor);
     return { userId: usuario.id, email: usuario.email };
@@ -128,6 +137,7 @@ export class TechniciansService {
     const creado = await this.intentar(() =>
       this.prisma.client.technician.create({ data: d, select: TECNICO }),
     );
+    await this.audit.registrar({ entity: 'technician', entityId: creado.id, action: 'create', after: d });
     await this.emparejarPorCorreo(creado.id, d.email);
     // Se relee: `emparejarPorCorreo` puede haber escrito el vinculo y `userId` sale de él.
     return plano(
@@ -158,11 +168,19 @@ export class TechniciansService {
     });
   }
 
-  /** Sirve al PATCH de datos y al de baja: la baja es un campo, no una operacion aparte. */
+  /**
+   * Sirve al PATCH de datos y al de baja: la baja es un campo, no una operacion aparte.
+   *
+   * La baja de una persona con historia SI deja rastro (AUD-01): es de las cosas que
+   * alguien pregunta meses despues, y el nombre del actor tiene que estar escrito.
+   */
   async editar(id: string, data: DatosTecnico) {
+    const antes = await this.prisma.client.technician.findUnique({ where: { id } });
+    if (!antes) throw new NotFoundException('TECNICO_NO_ENCONTRADO');
     const fila = await this.intentar(() =>
       this.prisma.client.technician.update({ where: { id }, data, select: TECNICO }),
     );
+    await this.audit.registrarEdicion('technician', id, antes, data, data.isActive === false ? 'deactivate' : 'update');
     // Escribir el correo también empareja: es la vía por la que se arregla un técnico
     // histórico al que por fin se le pone el suyo.
     if (data.email !== undefined) await this.emparejarPorCorreo(id, data.email);

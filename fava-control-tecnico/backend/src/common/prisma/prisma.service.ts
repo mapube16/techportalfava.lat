@@ -10,11 +10,21 @@ export type TxClient = Omit<
   '$connect' | '$disconnect' | '$on' | '$transaction' | '$extends'
 >;
 
+/** Quien hace la peticion: lo que firma cada fila de `audit_log`. */
+export interface Actor {
+  id: string;
+  name: string;
+}
+
 /**
- * Transporta el tx de la peticion actual sin pasarlo por parametro por todas las
- * capas. Lo rellena RlsInterceptor (Plan 01-02); olvidarse es imposible.
+ * Transporta el tx de la peticion actual —y QUIEN la hace— sin pasarlos por parametro
+ * por todas las capas. Lo rellena RlsInterceptor (Plan 01-02); olvidarse es imposible.
+ *
+ * El actor viaja aqui y no como argumento de cada servicio porque es el mismo que fija
+ * `app.user_id`: el rastro no puede firmar a alguien distinto de quien tiene la
+ * conexion. Antes cada llamada a `registrar` lo copiaba a mano, en diez formas.
  */
-export const als = new AsyncLocalStorage<TxClient>();
+export const als = new AsyncLocalStorage<{ tx: TxClient; actor: Actor }>();
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
@@ -59,6 +69,11 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   /** Tx de la peticion si existe; si no, el cliente base. Lo usan los servicios. */
   get client(): TxClient {
-    return als.getStore() ?? this.delegados;
+    return als.getStore()?.tx ?? this.delegados;
+  }
+
+  /** Quien hace la peticion actual; `null` fuera de una (guard, /health). */
+  get actor(): Actor | null {
+    return als.getStore()?.actor ?? null;
   }
 }

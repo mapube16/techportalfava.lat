@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { Role } from '../../generated/prisma/enums';
 import type { UserModel } from '../../generated/prisma/models';
+import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 /**
@@ -53,7 +54,10 @@ const restriccionViolada = (e: unknown): string => {
 export class UsersService {
   // client (getter del ALS): cuando el interceptor RLS del Plan 01-02 este activo,
   // estas escrituras entran en la transaccion de la peticion sin tocar este codigo.
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+  ) {}
 
   listar() {
     return this.prisma.client.user.findMany({ select: CAMPOS, orderBy: { displayName: 'asc' } });
@@ -74,8 +78,8 @@ export class UsersService {
   }) {
     this.exigirSuperParaAdmins(datos.actor, datos.roles);
 
-    try {
-      return await this.prisma.client.user.create({
+    const creado = await this.prisma.client.user
+      .create({
         data: {
           email: datos.email,
           displayName: datos.displayName,
@@ -98,10 +102,16 @@ export class UsersService {
           technicianId: datos.technicianId ?? (await this.tecnicoConCorreo(datos.email)),
         },
         select: CAMPOS,
-      });
-    } catch (e) {
-      this.traducirConflicto(e, 'EMAIL_YA_REGISTRADO');
-    }
+      })
+      .catch((e: unknown) => this.traducirConflicto(e, 'EMAIL_YA_REGISTRADO'));
+    const { email, displayName, roles, technicianId } = creado;
+    await this.audit.registrar({
+      entity: 'user',
+      entityId: creado.id,
+      action: 'create',
+      after: { email, displayName, roles, technicianId },
+    });
+    return creado;
   }
 
   /**
@@ -127,17 +137,17 @@ export class UsersService {
   }
 
   async vincularTecnico(targetId: string, technicianId: string | null) {
-    await this.buscar(targetId);
+    const antes = await this.buscar(targetId);
 
-    try {
-      return await this.prisma.client.user.update({
+    const u = await this.prisma.client.user
+      .update({
         where: { id: targetId },
         data: { technicianId },
         select: CAMPOS,
-      });
-    } catch (e) {
-      this.traducirConflicto(e, 'TECNICO_YA_VINCULADO');
-    }
+      })
+      .catch((e: unknown) => this.traducirConflicto(e, 'TECNICO_YA_VINCULADO'));
+    await this.audit.registrarEdicion('user', targetId, antes, { technicianId });
+    return u;
   }
 
   /**
@@ -165,11 +175,13 @@ export class UsersService {
     // Super Admin y se queda mandando).
     this.exigirSuperParaAdmins(actor, next, target.roles);
 
-    return this.prisma.client.user.update({
+    const u = await this.prisma.client.user.update({
       where: { id: targetId },
       data: { roles: next },
       select: CAMPOS,
     });
+    await this.audit.registrarEdicion('user', targetId, target, { roles: next });
+    return u;
   }
 
   async cambiarActivo(actor: UserModel, targetId: string, isActive: boolean) {
@@ -188,11 +200,13 @@ export class UsersService {
 
     // Sin cache en el guard: el desactivado pierde el acceso en su siguiente
     // peticion, con el token que ya tenia en la mano (AUTH-04).
-    return this.prisma.client.user.update({
+    const u = await this.prisma.client.user.update({
       where: { id: targetId },
       data: { isActive },
       select: CAMPOS,
     });
+    await this.audit.registrarEdicion('user', targetId, target, { isActive }, isActive ? 'update' : 'deactivate');
+    return u;
   }
 
   /**

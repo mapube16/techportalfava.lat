@@ -147,12 +147,6 @@ export function errorMedia(conceptCode: ConceptCode | null, half: ConceptCode | 
   return null;
 }
 
-/** Quien guarda en nombre del tecnico. Solo lo pasa la ruta de admin. */
-export interface Admin {
-  id: string;
-  name: string;
-}
-
 /**
  * El estado con el que queda un dia que guarda LA ADMIN: el de la nota de esa semana y
  * ese proyecto, o aprobado si no hay nota («agregar a mano»). Pura, para probarla sin BD.
@@ -236,7 +230,8 @@ export class DailyEntriesService {
     technicianId: string,
     dias: { date: string; description: string | null }[],
     comun: Jornada,
-    admin?: Admin,
+    /** Solo la ruta de admin: escribe en nombre del tecnico y deja rastro. */
+    porAdmin = false,
   ) {
     // UN rastro por peticion, no 42: lo que se audita es «la admin pinto estos dias
     // asi», y la lista de fechas lo dice entero. El `before` por dia solo lo deja el
@@ -245,14 +240,12 @@ export class DailyEntriesService {
     const escritas: Awaited<ReturnType<DailyEntriesService['guardar']>>[] = [];
     let primera: string | null = null;
     for (const d of dias) {
-      const { id, fila } = await this.escribir(technicianId, d.date, { ...comun, description: d.description }, admin, !varios);
+      const { id, fila } = await this.escribir(technicianId, d.date, { ...comun, description: d.description }, porAdmin, !varios);
       primera ??= id;
       escritas.push(fila);
     }
-    if (admin && varios)
+    if (porAdmin && varios)
       await this.audit.registrar({
-        actorId: admin.id,
-        actorName: admin.name,
         entity: 'daily_entry',
         entityId: primera!,
         action: 'update',
@@ -261,12 +254,12 @@ export class DailyEntriesService {
     return escritas;
   }
 
-  async guardar(technicianId: string, fecha: string, datos: Jornada, admin?: Admin) {
-    return (await this.escribir(technicianId, fecha, datos, admin, true)).fila;
+  async guardar(technicianId: string, fecha: string, datos: Jornada, porAdmin = false) {
+    return (await this.escribir(technicianId, fecha, datos, porAdmin, true)).fila;
   }
 
   /** El PUT de verdad. Devuelve el `id` aparte porque la fila publica (`plana`) no lo lleva. */
-  private async escribir(technicianId: string, fecha: string, datos: Jornada, admin: Admin | undefined, auditar: boolean) {
+  private async escribir(technicianId: string, fecha: string, datos: Jornada, porAdmin: boolean, auditar: boolean) {
     const date = aDate(fecha);
 
     // BIT-05: enviado = solo lectura. Se comprueba el estado ACTUAL de la fila, no el
@@ -281,7 +274,7 @@ export class DailyEntriesService {
       where: { technicianId_date: { technicianId, date } },
       select: FILA,
     });
-    if (!admin && actual && !EDITABLES.includes(actual.status))
+    if (!porAdmin && actual && !EDITABLES.includes(actual.status))
       throw new ConflictException('JORNADA_BLOQUEADA');
 
     /**
@@ -419,7 +412,7 @@ export class DailyEntriesService {
      * como las historicas) de un dia que el tecnico nunca envio.
      */
     let status: string | undefined;
-    if (admin) {
+    if (porAdmin) {
       const c = this.prisma.client;
       const weekStart = aDate(lunesDe(fecha));
       const nota = datos.projectId
@@ -436,8 +429,6 @@ export class DailyEntriesService {
           select: { id: true },
         });
         await this.audit.registrar({
-          actorId: admin.id,
-          actorName: admin.name,
           entity: 'weekly_note',
           entityId: nota.id,
           action: 'approve',
@@ -457,10 +448,8 @@ export class DailyEntriesService {
       select: { id: true },
     });
 
-    if (admin && auditar)
+    if (porAdmin && auditar)
       await this.audit.registrar({
-        actorId: admin.id,
-        actorName: admin.name,
         entity: 'daily_entry',
         entityId: fila.id,
         action: 'update',

@@ -1,13 +1,39 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
-/** Lo que se registra. `before`/`after` llevan SOLO los campos que cambiaron. */
+type Entidad =
+  | 'weekly_note'
+  | 'daily_entry'
+  | 'technician'
+  | 'project'
+  | 'order'
+  /** La matriz de vendidos. `entityId` es la ORDEN: la celda no tiene identidad propia. */
+  | 'order_sold_days'
+  | 'user';
+
+/** Las acciones que el visor acepta como filtro (`audit.controller.ts`). */
+export const ACCIONES = [
+  'create',
+  'update',
+  'delete',
+  'deactivate',
+  'submit',
+  'approve',
+  'return',
+  'reopen',
+  'sign',
+] as const;
+
+/**
+ * Lo que se registra. `before`/`after` llevan SOLO los campos que cambiaron, salvo en
+ * `delete`, donde `before` es la fila entera: sin ella el borrado no se puede deshacer.
+ *
+ * No lleva actor: lo pone `registrar` desde el contexto de la peticion.
+ */
 export interface Rastro {
-  actorId: string;
-  actorName: string;
-  entity: 'weekly_note' | 'daily_entry' | 'technician' | 'project' | 'order';
+  entity: Entidad;
   entityId: string;
-  action: 'submit' | 'approve' | 'return' | 'reopen' | 'sign' | 'update' | 'deactivate';
+  action: (typeof ACCIONES)[number];
   before?: unknown;
   after?: unknown;
   reason?: string | null;
@@ -16,11 +42,35 @@ export interface Rastro {
 }
 
 /**
+ * El antes y el despues de una edicion, con solo lo que cambio. `null` = nada cambio.
+ *
+ * Se mira `datos` —lo que se va a escribir— y no la fila entera: un campo que nadie
+ * mando no es un cambio. Se compara por JSON porque es como se guarda: dos arrays de
+ * roles iguales son iguales aunque no sean el mismo objeto. Pura, para probarla sin BD.
+ */
+export function diferencias(
+  antes: object,
+  datos: object,
+): { before: Record<string, unknown>; after: Record<string, unknown> } | null {
+  const viejo = antes as Record<string, unknown>;
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(datos)) {
+    if (v === undefined || JSON.stringify(viejo[k] ?? null) === JSON.stringify(v)) continue;
+    before[k] = viejo[k] ?? null;
+    after[k] = v;
+  }
+  return Object.keys(after).length ? { before, after } : null;
+}
+
+/**
  * AUD-01 — el registro append-only.
  *
- * Vive en `common/` y no en un módulo de dominio porque lo escriben varios: notas,
- * bitácora y la baja de un técnico. Es el único sitio del repo que inserta en
- * `audit_log`.
+ * Vive en `common/` y no en un módulo de dominio porque lo escriben todos los que
+ * escriben datos: notas, bitácora, órdenes, proyectos, vendidos, técnicos y usuarios.
+ * Es el único sitio del repo que inserta en `audit_log`, y los servicios lo llaman en
+ * la misma transacción que su escritura: el rastro sale igual venga el cambio de la
+ * pantalla o de donde sea.
  *
  * La garantía de append-only NO está aquí: está en la migración, que le da política de
  * SELECT e INSERT y ninguna de UPDATE ni DELETE. Este servicio podría estar comprometido
@@ -36,6 +86,11 @@ export class AuditService {
    * ella. Un log que sobrevive a un cambio que no ocurrió es peor que no tener log.
    */
   async registrar(r: Rastro): Promise<void> {
+    // Fuera de una peticion no hay quien firme. Un rastro anonimo no responde la unica
+    // pregunta con la que se abre el visor —quien—, asi que se falla en vez de escribirlo.
+    const actor = this.prisma.actor;
+    if (!actor) throw new Error('CONTEXTO_AUDITORIA_AUSENTE');
+
     // `createMany` y NO `create`, y no es estilo: `create` emite `INSERT ... RETURNING`,
     // y el RETURNING exige permiso de SELECT sobre lo insertado. La política `al_read`
     // solo deja leer a un admin, así que un TÉCNICO dejando su rastro al enviar la
@@ -44,8 +99,8 @@ export class AuditService {
     // exactamente la garantía que se quería: cualquiera escribe, solo el admin lee.
     await this.prisma.client.auditLog.createMany({
       data: [{
-        actorId: r.actorId,
-        actorName: r.actorName,
+        actorId: actor.id,
+        actorName: actor.name,
         onBehalfOfId: r.onBehalfOfId ?? null,
         entity: r.entity,
         entityId: r.entityId,
@@ -55,6 +110,21 @@ export class AuditService {
         reason: r.reason ?? null,
       }],
     });
+  }
+
+  /**
+   * Una edicion: registra solo lo que cambio y NADA si no cambio nada. Un guardar sin
+   * cambios no es un hecho, y el log es append-only: lo que entra no se puede limpiar.
+   */
+  async registrarEdicion(
+    entity: Entidad,
+    entityId: string,
+    antes: object,
+    datos: object,
+    action: 'update' | 'deactivate' = 'update',
+  ): Promise<void> {
+    const d = diferencias(antes, datos);
+    if (d) await this.registrar({ entity, entityId, action, ...d });
   }
 
   /**
@@ -112,27 +182,46 @@ export class AuditService {
       ...new Set(filas.filter((f) => f.entity === e).map((f) => f.entityId)),
     ];
     const etiqueta = new Map<string, string>();
+    const c = this.prisma.client;
+    /** Una consulta por TIPO de entidad, nunca una por fila. */
+    const poner = async <F extends { id: string }>(
+      ids: string[],
+      buscar: (ids: string[]) => Promise<F[]>,
+      texto: (f: F) => string,
+    ) => {
+      if (ids.length) for (const f of await buscar(ids)) etiqueta.set(f.id, texto(f));
+    };
+    const enIds = (ids: string[]) => ({ id: { in: ids } });
 
-    const notas = idsDe('weekly_note');
-    if (notas.length) {
-      const filasNota = await this.prisma.client.weeklyNote.findMany({
-        where: { id: { in: notas } },
-        select: { id: true, weekStart: true, project: { select: { name: true } } },
-      });
-      for (const n of filasNota)
-        etiqueta.set(n.id, `${n.project.name} · ${n.weekStart.toISOString().slice(0, 10)}`);
-    }
-
+    await poner(
+      idsDe('weekly_note'),
+      (ids) => c.weeklyNote.findMany({ where: enIds(ids), select: { id: true, weekStart: true, project: { select: { name: true } } } }),
+      (n) => `${n.project.name} · ${n.weekStart.toISOString().slice(0, 10)}`,
+    );
     // CAT-06: «dio de baja al tecnico» sin decir a CUAL no responde la unica pregunta
-    // con la que se abre esta pantalla. Una consulta mas, no una por fila.
-    const tecnicos = idsDe('technician');
-    if (tecnicos.length) {
-      const filasTec = await this.prisma.client.technician.findMany({
-        where: { id: { in: tecnicos } },
-        select: { id: true, fullName: true },
-      });
-      for (const t of filasTec) etiqueta.set(t.id, t.fullName);
-    }
+    // con la que se abre esta pantalla.
+    await poner(
+      idsDe('technician'),
+      (ids) => c.technician.findMany({ where: enIds(ids), select: { id: true, fullName: true } }),
+      (t) => t.fullName,
+    );
+    await poner(
+      idsDe('project'),
+      (ids) => c.project.findMany({ where: enIds(ids), select: { id: true, name: true } }),
+      (p) => p.name,
+    );
+    // La matriz de vendidos apunta a su orden: misma etiqueta. Proyecto primero, como en
+    // las notas, porque es lo que el visor usa para llevar a la ficha.
+    await poner(
+      [...idsDe('order'), ...idsDe('order_sold_days')],
+      (ids) => c.order.findMany({ where: enIds(ids), select: { id: true, label: true, project: { select: { name: true } } } }),
+      (o) => `${o.project.name} · ${o.label}`,
+    );
+    await poner(
+      idsDe('user'),
+      (ids) => c.user.findMany({ where: enIds(ids), select: { id: true, displayName: true } }),
+      (u) => u.displayName,
+    );
 
     return filas.map((f) => ({ ...f, entityLabel: etiqueta.get(f.entityId) ?? null }));
   }

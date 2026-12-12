@@ -132,7 +132,6 @@ export class WeeklyNotesService {
    * dejaría fuera de los tableros para siempre (que solo cuentan `approved`).
    */
   async enviarSemana(
-    actor: { id: string; name: string },
     technicianId: string,
     lunesIso: string,
   ) {
@@ -194,8 +193,6 @@ export class WeeklyNotesService {
         data: { status: 'submitted' },
       });
       await this.audit.registrar({
-        actorId: actor.id,
-        actorName: actor.name,
         entity: 'weekly_note',
         entityId: nota.id,
         action: 'submit',
@@ -526,7 +523,7 @@ export class WeeklyNotesService {
    * cargo de una nota aprobada. La forma (máximo 4, textos no vacíos) ya la validó el
    * controlador; aquí solo la regla de negocio.
    */
-  async gastos(actor: { id: string; name: string }, id: string, gastosTecnico: Gasto[], anticiposCliente: Gasto[]) {
+  async gastos(id: string, gastosTecnico: Gasto[], anticiposCliente: Gasto[]) {
     const antes = await this.prisma.client.weeklyNote.findUnique({
       where: { id },
       select: { signedContentHash: true, gastosTecnico: true, anticiposCliente: true },
@@ -540,8 +537,6 @@ export class WeeklyNotesService {
       select: NOTA,
     });
     await this.audit.registrar({
-      actorId: actor.id,
-      actorName: actor.name,
       entity: 'weekly_note',
       entityId: id,
       action: 'update',
@@ -561,7 +556,6 @@ export class WeeklyNotesService {
    * reenviar, no antes.
    */
   async firmar(
-    actor: { id: string; name: string },
     id: string,
     datos: {
       technician: FirmaEntrada;
@@ -636,8 +630,6 @@ export class WeeklyNotesService {
     });
 
     await this.audit.registrar({
-      actorId: actor.id,
-      actorName: actor.name,
       entity: 'weekly_note',
       entityId: id,
       action: 'sign',
@@ -673,7 +665,6 @@ export class WeeklyNotesService {
    * cumplir con «el último que escribe gana».
    */
   private async transicionar(
-    actor: { id: string; name: string },
     id: string,
     destino: string,
     action: 'submit' | 'approve' | 'return' | 'reopen',
@@ -790,8 +781,6 @@ export class WeeklyNotesService {
     }
 
     await this.audit.registrar({
-      actorId: actor.id,
-      actorName: actor.name,
       onBehalfOfId: opciones.onBehalfOfId ?? null,
       entity: 'weekly_note',
       entityId: id,
@@ -814,33 +803,33 @@ export class WeeklyNotesService {
     return plana(nota);
   }
 
-  approve(actor: { id: string; name: string }, id: string, expectedUpdatedAt?: string, onBehalfOfId?: string | null) {
-    return this.transicionar(actor, id, 'approved', 'approve', { expectedUpdatedAt, onBehalfOfId });
+  approve(id: string, expectedUpdatedAt?: string, onBehalfOfId?: string | null) {
+    return this.transicionar(id, 'approved', 'approve', { expectedUpdatedAt, onBehalfOfId });
   }
 
   /** NOTA-03: sin comentario no se devuelve. Lo exige el servicio Y el motor. */
-  return_(actor: { id: string; name: string }, id: string, reason: string, expectedUpdatedAt?: string) {
+  return_(id: string, reason: string, expectedUpdatedAt?: string) {
     if (!reason.trim()) throw new BadRequestException('COMENTARIO_REQUERIDO');
-    return this.transicionar(actor, id, 'returned', 'return', { reason: reason.trim(), expectedUpdatedAt });
+    return this.transicionar(id, 'returned', 'return', { reason: reason.trim(), expectedUpdatedAt });
   }
 
   /** Desaprobar (reabrir) una nota aprobada. Exige motivo: deshacer una aprobación deja rastro. */
-  reopen(actor: { id: string; name: string }, id: string, reason: string, expectedUpdatedAt?: string) {
+  reopen(id: string, reason: string, expectedUpdatedAt?: string) {
     if (!reason.trim()) throw new BadRequestException('MOTIVO_REQUERIDO');
-    return this.transicionar(actor, id, 'draft', 'reopen', { reason: reason.trim(), expectedUpdatedAt });
+    return this.transicionar(id, 'draft', 'reopen', { reason: reason.trim(), expectedUpdatedAt });
   }
 
   /**
    * Cerrar SIN firma. Para el tecnico que ya no esta y para lo que la admin corrigio a
    * mano tras desaprobar. Motivo obligatorio: es la admin asumiendo el documento.
    */
-  close(actor: { id: string; name: string }, id: string, reason: string, expectedUpdatedAt?: string) {
+  close(id: string, reason: string, expectedUpdatedAt?: string) {
     if (!reason.trim()) throw new BadRequestException('MOTIVO_REQUERIDO');
-    return this.transicionar(actor, id, 'approved', 'approve', { reason: reason.trim(), expectedUpdatedAt, sinFirma: true });
+    return this.transicionar(id, 'approved', 'approve', { reason: reason.trim(), expectedUpdatedAt, sinFirma: true });
   }
 
   /** NOTA-09: el cargo de ESA semana, que puede no ser el del maestro. */
-  async fijarCargo(actor: { id: string; name: string }, id: string, roleTypeId: string | null) {
+  async fijarCargo(id: string, roleTypeId: string | null) {
     const antes = await this.prisma.client.weeklyNote.findUnique({
       where: { id },
       select: { roleTypeId: true, status: true },
@@ -856,8 +845,6 @@ export class WeeklyNotesService {
       select: NOTA,
     });
     await this.audit.registrar({
-      actorId: actor.id,
-      actorName: actor.name,
       entity: 'weekly_note',
       entityId: id,
       action: 'update',

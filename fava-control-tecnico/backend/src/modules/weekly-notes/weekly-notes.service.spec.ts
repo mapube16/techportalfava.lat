@@ -36,7 +36,6 @@ const auditFalso = { registrar } as never;
 const avisarTransicion = jest.fn().mockResolvedValue(undefined);
 const notifFalso = { avisarTransicion } as never;
 
-const actor = { id: 'u-1', name: 'Admin Uno' };
 
 /** Superconjunto de todo lo que `weeklyNote.findUnique` puede pedir en el archivo: un
     mock no respeta `select`, así que un solo fixture sirve a los dos call-sites que
@@ -86,7 +85,7 @@ describe('WeeklyNotesService', () => {
   describe('gastos', () => {
     it('rechaza escribir sobre una nota ya firmada', async () => {
       findUnique.mockResolvedValueOnce(notaFixture({ signedContentHash: 'abc123' }));
-      await expect(service.gastos(actor, 'n-1', [], [])).rejects.toThrow(ConflictException);
+      await expect(service.gastos('n-1', [], [])).rejects.toThrow(ConflictException);
       expect(update).not.toHaveBeenCalled();
     });
 
@@ -95,7 +94,7 @@ describe('WeeklyNotesService', () => {
       update.mockResolvedValueOnce(notaFixture());
       const gastosTecnico = [{ descripcion: 'Transporte', valor: '50.000' }];
 
-      await service.gastos(actor, 'n-1', gastosTecnico, []);
+      await service.gastos('n-1', gastosTecnico, []);
 
       expect(update).toHaveBeenCalledWith(
         expect.objectContaining({ data: { gastosTecnico, anticiposCliente: [] } }),
@@ -114,13 +113,13 @@ describe('WeeklyNotesService', () => {
 
     it('rechaza firmar una nota que no está enviada', async () => {
       findUnique.mockResolvedValueOnce(notaFixture({ status: 'draft' }));
-      await expect(service.firmar(actor, 'n-1', cuerpo())).rejects.toThrow(ConflictException);
+      await expect(service.firmar('n-1', cuerpo())).rejects.toThrow(ConflictException);
       expect(notePdfCreate).not.toHaveBeenCalled();
     });
 
     it('rechaza firmar dos veces la misma versión', async () => {
       findUnique.mockResolvedValueOnce(notaFixture({ signedContentHash: 'ya-firmada' }));
-      await expect(service.firmar(actor, 'n-1', cuerpo())).rejects.toThrow(ConflictException);
+      await expect(service.firmar('n-1', cuerpo())).rejects.toThrow(ConflictException);
       expect(notePdfCreate).not.toHaveBeenCalled();
     });
 
@@ -130,7 +129,7 @@ describe('WeeklyNotesService', () => {
         .mockResolvedValueOnce(notaFixture()); // dentro de datosParaPdf()
       update.mockResolvedValueOnce(notaFixture());
 
-      await service.firmar(actor, 'n-1', cuerpo());
+      await service.firmar('n-1', cuerpo());
 
       expect(notePdfCreate).toHaveBeenCalledTimes(1);
       const [{ data: pdfData }] = notePdfCreate.mock.calls[0];
@@ -156,7 +155,7 @@ describe('WeeklyNotesService', () => {
       findUnique.mockResolvedValueOnce(notaFixture({ status: 'approved', version: 1, signedContentHash: 'hash-v1' }));
       update.mockResolvedValueOnce(notaFixture({ status: 'draft', version: 2, signedContentHash: null }));
 
-      await service.reopen(actor, 'n-1', 'motivo de prueba');
+      await service.reopen('n-1', 'motivo de prueba');
 
       expect(update).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -169,7 +168,7 @@ describe('WeeklyNotesService', () => {
       findUnique.mockResolvedValueOnce(notaFixture({ status: 'submitted', version: 1, signedContentHash: 'hash-v1' }));
       update.mockResolvedValueOnce(notaFixture({ status: 'returned', version: 2, signedContentHash: null }));
 
-      await service.return_(actor, 'n-1', 'algo está mal');
+      await service.return_('n-1', 'algo está mal');
 
       expect(update).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -182,7 +181,7 @@ describe('WeeklyNotesService', () => {
       findUnique.mockResolvedValueOnce(notaFixture({ status: 'submitted', version: 1, signedContentHash: 'hash-v1' }));
       update.mockResolvedValueOnce(notaFixture({ status: 'approved', version: 1, signedContentHash: 'hash-v1' }));
 
-      await service.approve(actor, 'n-1');
+      await service.approve('n-1');
 
       const { data } = update.mock.calls[0][0];
       expect(data).not.toHaveProperty('version');

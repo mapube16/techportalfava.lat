@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { AuditService } from '../../common/audit/audit.service';
 import { AdminDailyEntriesController, DailyEntriesController } from './daily-entries.controller';
 import { DailyEntriesService } from './daily-entries.service';
 import { GastosController } from './gastos.controller';
@@ -12,7 +11,6 @@ import { GastosService } from './gastos.service';
  */
 @Module({
   controllers: [DailyEntriesController, AdminDailyEntriesController, GastosController],
-  // `AuditService` en `providers`, como en weekly-notes: la admin deja rastro al escribir.
-  providers: [DailyEntriesService, GastosService, AuditService],
+  providers: [DailyEntriesService, GastosService],
 })
 export class DailyEntriesModule {}

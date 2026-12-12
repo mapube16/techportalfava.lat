@@ -8,7 +8,6 @@ import {
   Patch,
   Post,
 } from '@nestjs/common';
-import { AuditService } from '../../common/audit/audit.service';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
 import { Roles } from '../../common/auth/roles.decorator';
 import { EmploymentType } from '../../generated/prisma/enums';
@@ -74,7 +73,6 @@ export class TechniciansController {
   constructor(
     private readonly service: TechniciansService,
     private readonly notes: WeeklyNotesService,
-    private readonly audit: AuditService,
   ) {}
 
   @Get()
@@ -127,23 +125,9 @@ export class TechniciansController {
 
   /** Endpoint propio para la baja, igual que `users`: es la unica «eliminacion» que hay. */
   @Patch(':id/active')
-  async cambiarActivo(
-    @CurrentUser() actor: UserModel,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: Cuerpo,
-  ) {
+  cambiarActivo(@Param('id', ParseUUIDPipe) id: string, @Body() body: Cuerpo) {
     if (typeof body?.isActive !== 'boolean') throw new BadRequestException('IS_ACTIVE_INVALIDO');
-    const tecnico = await this.service.editar(id, { isActive: body.isActive });
-    // La baja de una persona con historia SI deja rastro (AUD-01): es de las cosas que
-    // alguien pregunta meses despues, y el nombre del actor tiene que estar escrito.
-    await this.audit.registrar({
-      actorId: actor.id,
-      actorName: actor.displayName,
-      entity: 'technician',
-      entityId: id,
-      action: body.isActive ? 'update' : 'deactivate',
-      after: { isActive: body.isActive },
-    });
-    return tecnico;
+    // El rastro de la baja lo deja el servicio, como todas las escrituras.
+    return this.service.editar(id, { isActive: body.isActive });
   }
 }
