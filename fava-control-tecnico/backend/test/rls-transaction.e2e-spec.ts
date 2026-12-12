@@ -12,7 +12,7 @@
  */
 import type { CallHandler, ExecutionContext } from '@nestjs/common';
 import { from, lastValueFrom } from 'rxjs';
-import { PrismaService } from '../src/common/prisma/prisma.service';
+import { PrismaService, type TxClient } from '../src/common/prisma/prisma.service';
 import { RlsInterceptor } from '../src/common/prisma/rls.interceptor';
 import { TEC_A, TEC_B, disconnectAll, ownerClient, truncateAll } from './helpers/db';
 import { crearProyecto } from './helpers/fixtures';
@@ -149,6 +149,55 @@ describe('RLS + $transaction: transicion multi-tabla y concurrencia', () => {
       expect(deA.every((e) => e.status === 'submitted' && e.description === 'marca-A')).toBe(true);
       const deB = await ownerClient.dailyEntry.findMany({ where: { technicianId: TEC_B } });
       expect(deB.every((e) => e.status === 'draft')).toBe(true);
+    });
+  });
+
+  describe('conContexto: la unidad de trabajo que comparten interceptor, cron y MCP', () => {
+    const QUIEN = {
+      id: USUARIOS.A.id,
+      displayName: 'Tecnico A',
+      technicianId: TEC_A,
+      roles: ['T' as const],
+    };
+    const gucs = (tx: TxClient) =>
+      tx.$queryRaw<{ uid: string; tid: string; adm: string }[]>`SELECT
+        current_setting('app.user_id', TRUE)       AS uid,
+        current_setting('app.technician_id', TRUE) AS tid,
+        current_setting('app.is_admin', TRUE)      AS adm`.then(([g]) => g);
+
+    it('dentro de fn: las tres GUCs, el actor y prisma.client es el mismo tx', async () => {
+      const dentro = await prisma.conContexto(QUIEN, async (tx) => ({
+        g: await gucs(tx),
+        actor: prisma.actor,
+        esElTx: prisma.client === tx,
+      }));
+
+      expect(dentro).toEqual({
+        g: { uid: QUIEN.id, tid: TEC_A, adm: 'off' },
+        actor: { id: QUIEN.id, name: 'Tecnico A' },
+        esElTx: true,
+      });
+      expect(prisma.actor).toBeNull(); // al salir no queda nada en als
+    });
+
+    it('A o S abren como admin; T no', async () => {
+      const adm = (roles: ('T' | 'A' | 'S')[]) =>
+        prisma.conContexto({ ...QUIEN, roles }, async (tx) => (await gucs(tx)).adm);
+
+      expect([await adm(['A']), await adm(['S']), await adm(['T'])]).toEqual(['on', 'on', 'off']);
+    });
+
+    it('si app.user_id no llega a la sentencia siguiente, para con CONTEXTO_RLS_AUSENTE sin llamar a fn', async () => {
+      // Lo que pasaria detras de un pooler en modo transaccion: cada sentencia en una
+      // conexion distinta, el set_config se pierde y las consultas devolverian cero filas.
+      const txSinMemoria = { $executeRaw: async () => 1, $queryRaw: async () => [{ uid: null }] };
+      const base = { $transaction: (f: (tx: unknown) => unknown) => f(txSinMemoria) };
+      const fn = jest.fn();
+
+      await expect(PrismaService.prototype.conContexto.call({ base }, QUIEN, fn)).rejects.toThrow(
+        'CONTEXTO_RLS_AUSENTE',
+      );
+      expect(fn).not.toHaveBeenCalled();
     });
   });
 

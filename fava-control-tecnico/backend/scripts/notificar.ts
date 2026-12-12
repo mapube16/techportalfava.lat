@@ -14,7 +14,6 @@
  * `src/common/notifications/reloj.ts` y en `modules/daily-entries/fecha.ts`, que es
  * donde el guarda-rail `scripts/check-fecha-servidor.mjs` la vigila.
  */
-import { PrismaPg } from '@prisma/adapter-pg';
 import { env } from '../src/config/env';
 import { encolarEn } from '../src/common/notifications/notifications.service';
 import { enviarCorreo } from '../src/common/notifications/graph';
@@ -27,7 +26,7 @@ import {
   leerFaltantesDelMes,
 } from '../src/common/notifications/recordatorios';
 import { lunesDe, sumarDias } from '../src/modules/daily-entries/fecha';
-import { PrismaClient } from '../src/generated/prisma/client';
+import { PrismaService, type Quien, type TxClient } from '../src/common/prisma/prisma.service';
 
 const dry = process.argv.includes('--dry');
 const forzada = process.argv.find((a) => a.startsWith('--ventana='))?.split('=')[1];
@@ -36,35 +35,26 @@ const forzada = process.argv.find((a) => a.startsWith('--ventana='))?.split('=')
  * DATABASE_URL y NUNCA la del owner: con el owner las politicas RLS quedan escritas y
  * sin efecto, el cron "funcionaria", y el dia que alguien tocara una politica el fallo
  * aparecia en produccion sin que ningun test lo hubiera visto.
+ *
+ * El mismo `PrismaService` de la app, una instancia para todo el proceso.
  */
-const prisma = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: env.DATABASE_URL }),
-});
+const prisma = new PrismaService();
 
 /** El actor de las escrituras del sistema. No es un usuario real y no tiene que serlo. */
-const SISTEMA = '00000000-0000-4000-8000-000000000000';
+const SISTEMA: Quien = {
+  id: '00000000-0000-4000-8000-000000000000',
+  displayName: 'Sistema',
+  technicianId: null,
+  roles: ['S'], // ve a todos los tecnicos: app.is_admin = on
+};
 
 /**
- * LA funcion que hace que esto no devuelva cero filas en silencio.
- *
- * `RlsInterceptor` fija las tres GUCs solo si hay `req.user`, y un cron no tiene
- * peticion. Sin repetirlas aqui, `fava_app` (NOBYPASSRLS) lee `daily_entries` con
- * `current_setting('app.is_admin', TRUE)` a NULL, la politica `de_self` no casa y el
- * groupBy sale VACIO SIN ERROR: los recordatorios se mandarian a nadie y los logs
- * dirian que todo fue bien. Es el fallo mas caro de esta fase y no da ningun sintoma.
- *
- * El tercer argumento TRUE (is_local) es el mismo del interceptor: ata el contexto a
- * esta transaccion y no a la conexion.
+ * Un cron no tiene peticion, asi que `RlsInterceptor` no fija nada: sin esto
+ * `fava_app` lee `daily_entries` sin `app.is_admin`, la politica no casa y el groupBy
+ * sale VACIO SIN ERROR. Los recordatorios se mandarian a nadie con los logs en verde.
  */
-function conContexto<T>(fn: (tx: PrismaClient) => Promise<T>): Promise<T> {
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT
-      set_config('app.user_id',       ${SISTEMA}, TRUE),
-      set_config('app.technician_id', '',         TRUE),
-      set_config('app.is_admin',      'on',       TRUE)`;
-    return fn(tx as unknown as PrismaClient);
-  });
-}
+const conContexto = <T>(fn: (tx: TxClient) => Promise<T>): Promise<T> =>
+  prisma.conContexto(SISTEMA, fn);
 
 /** Cuantas filas reclama cada tic. 50 x ~200 ms de Graph cabe de sobra en 5 minutos. */
 const LOTE = 50;

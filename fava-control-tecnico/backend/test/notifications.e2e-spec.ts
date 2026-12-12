@@ -12,20 +12,22 @@
  */
 import { encolarEn } from '../src/common/notifications/notifications.service';
 import { leerFaltantes } from '../src/common/notifications/recordatorios';
+import { PrismaService, type TxClient } from '../src/common/prisma/prisma.service';
 import { TEC_A, TEC_B, appClient, disconnectAll, ownerClient, truncateAll } from './helpers/db';
 
 const LUNES = '2026-08-24';
 const aDia = (s: string) => new Date(`${s}T00:00:00Z`);
 
-/** Fija el contexto que `RlsInterceptor` pondria en una peticion de admin. */
-const comoAdmin = <T>(fn: (tx: typeof appClient) => Promise<T>): Promise<T> =>
-  appClient.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT
-      set_config('app.user_id',       '00000000-0000-4000-8000-000000000000', TRUE),
-      set_config('app.technician_id', '',   TRUE),
-      set_config('app.is_admin',      'on', TRUE)`;
-    return fn(tx as unknown as typeof appClient);
-  });
+/** El mismo `conContexto` que usa el cron, con la misma identidad de sistema. */
+const prisma = new PrismaService();
+const SISTEMA = {
+  id: '00000000-0000-4000-8000-000000000000',
+  displayName: 'Sistema',
+  technicianId: null,
+  roles: ['S' as const],
+};
+const comoAdmin = <T>(fn: (tx: TxClient) => Promise<T>): Promise<T> =>
+  prisma.conContexto(SISTEMA, fn);
 
 /** Lo mismo PERO sin GUCs: exactamente lo que hace un cron que se olvido de fijarlas. */
 const sinContexto = <T>(fn: (tx: typeof appClient) => Promise<T>): Promise<T> =>
@@ -60,10 +62,13 @@ describe('notificaciones (e2e)', () => {
     });
   });
 
-  afterAll(disconnectAll);
+  afterAll(async () => {
+    await prisma.$disconnect();
+    await disconnectAll();
+  });
 
   /**
-   * EL test. Si alguien quita el `set_config` de `conContexto` en `scripts/notificar.ts`,
+   * EL test. Si alguien quita el `set_config` de `PrismaService.conContexto`,
    * los recordatorios dejan de salir y NADA falla: este es el unico sitio donde ese
    * cambio se pone en rojo.
    */

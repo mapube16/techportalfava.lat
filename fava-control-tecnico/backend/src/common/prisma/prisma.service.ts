@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../../generated/prisma/client';
+import { PrismaClient, type User } from '../../generated/prisma/client';
 import { env } from '../../config/env';
 
 /** Cliente dentro de la transaccion-por-peticion: sin control de conexion ni tx anidada. */
@@ -25,6 +25,9 @@ export interface Actor {
  * conexion. Antes cada llamada a `registrar` lo copiaba a mano, en diez formas.
  */
 export const als = new AsyncLocalStorage<{ tx: TxClient; actor: Actor }>();
+
+/** Lo que `conContexto` necesita de quien trabaja: el `req.user` tal cual, o el cron. */
+export type Quien = Pick<User, 'id' | 'displayName' | 'technicianId' | 'roles'>;
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
@@ -75,5 +78,31 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   /** Quien hace la peticion actual; `null` fuera de una (guard, /health). */
   get actor(): Actor | null {
     return als.getStore()?.actor ?? null;
+  }
+
+  /**
+   * LA unidad de trabajo con RLS: una transaccion con las tres GUCs fijadas, `quien`
+   * como actor en `als` y `fn` dentro. La usan el interceptor (una por peticion), el
+   * cron (una por paso) y el MCP (una por herramienta), asi que las GUCs y la regla de
+   * admin se escriben en un solo sitio.
+   *
+   * Sin las GUCs, `fava_app` (NOBYPASSRLS) no falla: devuelve CERO filas sin error. Por
+   * eso, antes de `fn`, se relee `app.user_id` en otra sentencia: si no sobrevivio
+   * (otra conexion, un pooler en modo transaccion), se para aqui con
+   * CONTEXTO_RLS_AUSENTE en vez de responder vacio. El TRUE (is_local) ata el contexto
+   * a esta transaccion y no a la conexion, que vuelve al pool limpia.
+   */
+  conContexto<T>(quien: Quien, fn: (tx: TxClient) => Promise<T>): Promise<T> {
+    const esAdmin = quien.roles.some((r) => r === 'A' || r === 'S') ? 'on' : 'off';
+    return this.base.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT
+        set_config('app.user_id',       ${quien.id},                 TRUE),
+        set_config('app.technician_id', ${quien.technicianId ?? ''}, TRUE),
+        set_config('app.is_admin',      ${esAdmin},                  TRUE)`;
+      const [fila] = await tx.$queryRaw<{ uid: string | null }[]>`
+        SELECT current_setting('app.user_id', TRUE) AS uid`;
+      if (fila?.uid !== quien.id) throw new Error('CONTEXTO_RLS_AUSENTE');
+      return als.run({ tx, actor: { id: quien.id, name: quien.displayName } }, () => fn(tx));
+    });
   }
 }
