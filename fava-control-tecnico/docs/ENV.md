@@ -21,8 +21,8 @@ fallo intermitente en producción).
 | Variable | Secreta | Default | Origen |
 |---|:---:|---|---|
 | `DATABASE_URL` | 🔴 sí | — | Conexión de **runtime**, con el rol `fava_app`. Local: el Postgres del `docker-compose.yml`. Railway: se construye a mano con el host/puerto/db del servicio Postgres, usuario `fava_app` y `APP_DB_PASSWORD` |
-| `MIGRATE_DATABASE_URL` | 🔴 sí | — | Conexión de **owner** (usuario `postgres`), sólo para bootstrap, migraciones y seed. Railway: referencia `${{Postgres.DATABASE_URL}}` |
-| `APP_DB_PASSWORD` | 🔴 sí | — | Contraseña que `db-bootstrap` asigna al rol `fava_app`. La eliges tú; en Railway, generada aleatoria |
+| `MIGRATE_DATABASE_URL` | 🔴 sí | — | Conexión de **owner** (usuario `postgres`), sólo para bootstrap, migraciones y seed. **La app arranca sin ella**: la piden esos scripts y `prisma migrate`, no el proceso que atiende peticiones. Railway: referencia `${{Postgres.DATABASE_URL}}` |
+| `APP_DB_PASSWORD` | 🔴 sí | — | Contraseña que `db-bootstrap` asigna al rol `fava_app`. **La app arranca sin ella**; en Railway sigue existiendo porque `DATABASE_URL` la referencia. La eliges tú; en Railway, generada aleatoria |
 | `ENTRA_TENANT_ID` | no | — | Entra → Overview → *Directory (tenant) ID* ([ENTRA-SETUP](./ENTRA-SETUP.md#a2-copiar-los-dos-primeros-valores)) |
 | `ENTRA_API_CLIENT_ID` | no | — | Registro **A** (API) → *Application (client) ID*. Es el `aud` que valida el guard |
 | `ENTRA_REQUIRED_SCOPE` | no | `access_as_user` | Nombre del scope expuesto por el Registro A. Sólo cambia si se renombra el scope |

@@ -20,7 +20,7 @@
  */
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
-import { env } from '../src/config/env';
+import { env, exigir } from '../src/config/env';
 import { encolarEn } from '../src/common/notifications/notifications.service';
 import { LANGS, type Kind, type Lang } from '../src/common/notifications/plantillas';
 
@@ -45,7 +45,7 @@ async function main() {
   if (!destino) throw new Error('sin destino: pasa un correo o define NOTIF_FROM');
 
   const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: env.MIGRATE_DATABASE_URL }),
+    adapter: new PrismaPg({ connectionString: exigir('MIGRATE_DATABASE_URL') }),
   });
 
   try {

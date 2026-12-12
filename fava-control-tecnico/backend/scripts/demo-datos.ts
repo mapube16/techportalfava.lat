@@ -21,7 +21,7 @@
  */
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
-import { env } from '../src/config/env';
+import { exigir } from '../src/config/env';
 import { lunesDe, sumarDias } from '../src/modules/daily-entries/fecha';
 
 const PROYECTO = 'ZZ DEMO - Pasta Nova';
@@ -54,7 +54,7 @@ async function main() {
   const borrar = process.argv.includes('--borrar');
 
   const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: env.MIGRATE_DATABASE_URL }),
+    adapter: new PrismaPg({ connectionString: exigir('MIGRATE_DATABASE_URL') }),
   });
 
   try {

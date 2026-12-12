@@ -13,10 +13,14 @@ const envSchema = z
   .object({
     /** Runtime: rol fava_app (NOBYPASSRLS). Nunca el owner. */
     DATABASE_URL: z.string().min(1),
-    /** Owner: migraciones, seed y db-bootstrap. */
-    MIGRATE_DATABASE_URL: z.string().min(1),
-    /** Password que db-bootstrap asigna a fava_app. */
-    APP_DB_PASSWORD: z.string().min(1),
+    /**
+     * Owner: migraciones, seed y db-bootstrap. La app no la usa y arranca sin ella,
+     * para que el proceso que atiende peticiones no tenga la llave del superusuario.
+     * Los scripts que la necesitan la piden con `exigir`.
+     */
+    MIGRATE_DATABASE_URL: z.string().min(1).optional(),
+    /** Password que db-bootstrap asigna a fava_app. Solo la usa ese script. */
+    APP_DB_PASSWORD: z.string().min(1).optional(),
     ENTRA_TENANT_ID: z.string().min(1),
     ENTRA_API_CLIENT_ID: z.string().min(1),
     ENTRA_REQUIRED_SCOPE: z.string().min(1).default('access_as_user'),
@@ -118,6 +122,17 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 }
 
 export const env: Env = loadEnv();
+
+/**
+ * Para los scripts de owner: lo que la app ya no exige al arrancar. Falla diciendo
+ * que variable falta; sin esto `pg` recibe un connectionString undefined y se
+ * conecta en silencio a localhost con el usuario del sistema.
+ */
+export function exigir(clave: 'MIGRATE_DATABASE_URL' | 'APP_DB_PASSWORD'): string {
+  const valor = env[clave];
+  if (!valor) throw new Error(`${clave} no esta en el entorno y este script la necesita`);
+  return valor;
+}
 
 /**
  * Misma informacion que `env`, inyectable. Existe porque providers como el JWKS

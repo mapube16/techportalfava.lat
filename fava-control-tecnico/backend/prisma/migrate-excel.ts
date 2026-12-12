@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
 import type { ConceptCode, EmploymentType } from '../src/generated/prisma/enums';
-import { env } from '../src/config/env';
+import { exigir } from '../src/config/env';
 
 interface FilaExcel {
   tecnico: string;
@@ -99,7 +99,7 @@ function canonicos(valores: string[]): Map<string, string> {
 async function main() {
   const seco = process.argv.includes('--dry');
   const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: env.MIGRATE_DATABASE_URL }),
+    adapter: new PrismaPg({ connectionString: exigir('MIGRATE_DATABASE_URL') }),
   });
   const informe: string[] = [];
   const di = (s: string) => {

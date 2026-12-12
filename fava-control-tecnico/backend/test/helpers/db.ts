@@ -9,7 +9,7 @@
  */
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../../src/generated/prisma/client';
-import { env } from '../../src/config/env';
+import { env, exigir } from '../../src/config/env';
 
 /**
  * Tecnicos de prueba con UUID fijo. Desde la Fase 2 `daily_entries.technician_id`
@@ -35,7 +35,7 @@ export const MAQ_TEST = '44444444-4444-4444-8444-444444444444';
  * a borrar estas lineas y vea lo que esta desactivando.
  */
 for (const [nombre, url] of [
-  ['MIGRATE_DATABASE_URL', env.MIGRATE_DATABASE_URL],
+  ['MIGRATE_DATABASE_URL', exigir('MIGRATE_DATABASE_URL')],
   ['DATABASE_URL', env.DATABASE_URL],
 ]) {
   const host = new URL(url).hostname;
@@ -49,7 +49,7 @@ for (const [nombre, url] of [
 
 /** Owner: DDL, siembra de fixtures y limpieza. Salta RLS a proposito. */
 export const ownerClient = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: env.MIGRATE_DATABASE_URL }),
+  adapter: new PrismaPg({ connectionString: exigir('MIGRATE_DATABASE_URL') }),
 });
 
 /** Runtime: el rol real de la app. Sujeto a las politicas RLS. */

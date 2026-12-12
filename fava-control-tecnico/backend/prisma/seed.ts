@@ -15,7 +15,7 @@
  */
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client';
-import { env } from '../src/config/env';
+import { env, exigir } from '../src/config/env';
 
 /** Las 4 especialidades del prototipo. El ABM del Super Admin anade el resto. */
 const ROLES_TECNICOS = ['Mecánico', 'Meccatronico', 'Eléctrico', 'Software'];
@@ -35,7 +35,7 @@ const MAQUINAS = ['CTA1000', 'PC4500', 'PL6000'];
 async function main() {
   const email = env.SEED_SUPERADMIN_EMAIL.trim().toLowerCase();
   const prisma = new PrismaClient({
-    adapter: new PrismaPg({ connectionString: env.MIGRATE_DATABASE_URL }),
+    adapter: new PrismaPg({ connectionString: exigir('MIGRATE_DATABASE_URL') }),
   });
 
   try {

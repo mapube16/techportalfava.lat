@@ -13,7 +13,7 @@
  *   npm -w backend run db:bootstrap
  */
 import { Client } from 'pg';
-import { env } from '../src/config/env';
+import { exigir } from '../src/config/env';
 
 const CREAR_ROL = `
 DO $$ BEGIN
@@ -51,12 +51,12 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO fava_app;`;
 
 async function main() {
-  const client = new Client({ connectionString: env.MIGRATE_DATABASE_URL });
+  const client = new Client({ connectionString: exigir('MIGRATE_DATABASE_URL') });
   await client.connect();
   try {
     await client.query('BEGIN');
     await client.query(CREAR_ROL);
-    await client.query('SELECT set_config($1, $2, false)', ['fava.app_pw', env.APP_DB_PASSWORD]);
+    await client.query('SELECT set_config($1, $2, false)', ['fava.app_pw', exigir('APP_DB_PASSWORD')]);
     await client.query(FIJAR_PASSWORD);
     await client.query(CONCEDER);
     await client.query('COMMIT');

@@ -153,10 +153,10 @@ describe('login de desarrollo (AUTH-01)', () => {
   });
 
   describe('arranque', () => {
+    // Sin MIGRATE_DATABASE_URL ni APP_DB_PASSWORD a proposito: la app arranca sin la
+    // credencial de owner, y todos los casos de abajo lo comprueban de paso.
     const base = {
       DATABASE_URL: 'postgresql://x',
-      MIGRATE_DATABASE_URL: 'postgresql://x',
-      APP_DB_PASSWORD: 'x',
       ENTRA_TENANT_ID: TENANT_A,
       ENTRA_API_CLIENT_ID: API_AUDIENCE,
       SEED_SUPERADMIN_EMAIL: 'admin@fava.local',
