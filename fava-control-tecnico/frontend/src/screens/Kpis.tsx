@@ -235,7 +235,8 @@ export default function Kpis() {
             textStyle: { color: P.text, fontSize: 12 },
             formatter: (p: { dataIndex: number }) => {
               const r = avance[p.dataIndex];
-              return `${r.n}<br/>${r.pct}% · ${r.done}/${r.sold} ${t.days_unit}`;
+              // Lo que devuelve un formatter se pinta como HTML: el nombre va escapado.
+              return `${echarts.format.encodeHTML(r.n)}<br/>${r.pct}% · ${r.done}/${r.sold} ${t.days_unit}`;
             },
           },
           // Sitio a la izquierda para el nombre del proyecto, que ahora va horizontal.
