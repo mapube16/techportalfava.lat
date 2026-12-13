@@ -19,6 +19,11 @@ casos reales (`backend/evals/faseN.ts`) contra `fava_eval`, la copia local de pr
 
 ## Decisiones tomadas por defecto (para la revisión final)
 
+- **Solo Andrea puede conectar Claude (decisión de Maxi, 2026-12-13).** Ser A o S no
+  basta: el correo tiene que estar en `MCP_USUARIOS`. La regla vive en
+  `OauthProvider.autorizado` y la miran el código OAuth, la renovación y el guard. Hoy
+  entrarían 5 cuentas activas con A o S; con la lista, una.
+
 - **Login del OAuth del MCP = el mismo que la app.** Con `DEV_AUTH_ENABLED=true`
   (producción hoy, sin tenant de FAVA) la página de login del OAuth pide correo y la
   contraseña compartida, igual que la app. Con Entra, redirige a Entra con un registro

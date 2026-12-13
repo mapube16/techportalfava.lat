@@ -90,6 +90,7 @@ describe('MCP fase 2: OAuth propio (e2e)', () => {
       MCP_TOKEN_SECRET: SECRETO,
       DEV_AUTH_ENABLED: 'true',
       DEV_AUTH_PASSWORD: PASSWORD,
+      MCP_USUARIOS: ` ${EMAIL.toUpperCase()} , otra.persona@fava.local`, // espacios y mayusculas no cuentan
     });
     delete process.env.MCP_DEV_TOKEN;
     const { Test } = await import('@nestjs/testing');
@@ -229,6 +230,26 @@ describe('MCP fase 2: OAuth propio (e2e)', () => {
     expect(vuelta.searchParams.get('error')).toBe('access_denied');
     expect(vuelta.searchParams.get('code')).toBeNull();
     expect(await ownerClient.oauthCode.count()).toBe(0);
+  });
+
+  it('una cuenta A o S fuera de MCP_USUARIOS no entra, y quien sale de la lista pierde el acceso', async () => {
+    await crearUsuario({ email: 'admin.sistema@fava.local', roles: ['T', 'A', 'S'] });
+    const vuelta = await login(await iniciar(new Cliente()), 'admin.sistema@fava.local');
+    expect([vuelta.searchParams.get('error'), vuelta.searchParams.get('code')]).toEqual(['access_denied', null]);
+    expect(await ownerClient.oauthCode.count()).toBe(0);
+
+    // Andrea, ya conectada, deja de estar en la lista: ni su token ni su refresco valen.
+    const c = new Cliente();
+    await conectar(c);
+    await ownerClient.user.update({ where: { email: EMAIL }, data: { email: 'andrea.fuera@fava.local' } });
+    const r = await fetch(`${base}/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${c.guardados!.access_token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    expect(r.status).toBe(403);
+    const refresco = await canjear(c, { grant_type: 'refresh_token', refresh_token: c.guardados!.refresh_token! });
+    expect((await refresco.json()).error).toBe('invalid_grant');
   });
 
   it('un codigo vale una vez, y con el verifier equivocado no vale', async () => {

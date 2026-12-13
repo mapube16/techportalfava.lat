@@ -100,6 +100,16 @@ const envSchema = z
      */
     MCP_DEV_TOKEN: z.string().optional(),
     MCP_DEV_EMAIL: z.email().optional(),
+    /**
+     * Los correos que pueden conectar Claude, separados por comas. Ser A o S no basta: el
+     * MCP aprueba notas y carga jornadas en nombre de quien conecta, y Maxi lo quiere
+     * solo para Andrea (2026-12-13). Vacia con el flag encendido, no arranca.
+     */
+    MCP_USUARIOS: z
+      .string()
+      .default('')
+      .transform((v) => v.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean))
+      .pipe(z.array(z.email())),
   })
   // Validacion cruzada: encender un modo sin lo que ese modo necesita no arranca.
   .superRefine((v, ctx) => {
@@ -124,6 +134,7 @@ const envSchema = z
       if (v.MCP_DEV_TOKEN !== undefined && v.MCP_DEV_TOKEN.length < 32)
         falta('MCP_DEV_TOKEN', 'si se configura, de 32 caracteres o mas');
       if (v.MCP_DEV_TOKEN && !v.MCP_DEV_EMAIL) falta('MCP_DEV_EMAIL', 'con MCP_DEV_TOKEN es obligatoria');
+      if (!v.MCP_USUARIOS.length) falta('MCP_USUARIOS', 'con MCP_ENABLED=true es obligatoria: los correos que pueden conectar Claude');
     }
     // Las tres que solo hacen falta para hablar con Graph. Se exigen al arrancar y no
     // en el primer envio: un cron que descubre a las 16:01 del viernes que le falta el

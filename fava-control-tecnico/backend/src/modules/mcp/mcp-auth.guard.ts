@@ -9,7 +9,6 @@ import {
 import type { Request, Response } from 'express';
 import { EnvService } from '../../config/env';
 import type { UserModel as User } from '../../generated/prisma/models';
-import { esAdmin } from '../../common/auth/roles.decorator';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { OauthProvider } from './oauth';
 
@@ -32,7 +31,8 @@ const sha = (s: string) => createHash('sha256').update(s).digest();
  *    se retira cuando Andrea conecte por OAuth en produccion.
  *
  * En ambos casos el usuario se lee en cada llamada, sin cache (desactivarlo corta en la
- * siguiente, como en EntraGuard), y tiene que ser A o S.
+ * siguiente, como en EntraGuard), y tiene que estar autorizado: A o S y en MCP_USUARIOS
+ * (`OauthProvider.autorizado`).
  *
  * Deja al usuario en `req.mcpUser` y NO en `req.user`: con `req.user`, RlsInterceptor
  * abriria una transaccion para toda la peticion HTTP y la respuesta se escribiria
@@ -63,7 +63,7 @@ export class McpAuthGuard implements CanActivate {
       );
       throw new UnauthorizedException(user ? 'SIN_ACCESO' : 'TOKEN_INVALIDO');
     }
-    if (!esAdmin(user.roles)) throw new ForbiddenException('ROL_INSUFICIENTE');
+    if (!this.oauth.autorizado(user)) throw new ForbiddenException('ROL_INSUFICIENTE');
     req.mcpUser = user;
     return true;
   }

@@ -270,6 +270,7 @@ async function main() {
         MCP_ENABLED: 'true',
         APP_BASE_URL: BASE,
         MCP_TOKEN_SECRET: secreto,
+        MCP_USUARIOS: EMAIL,
         // Con OAuth, sin token fijo: si el flujo no funciona, ninguna corrida conecta.
         ...(oauth
           ? { DEV_AUTH_ENABLED: 'true', DEV_AUTH_PASSWORD: password }

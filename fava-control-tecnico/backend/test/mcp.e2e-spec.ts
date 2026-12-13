@@ -28,6 +28,7 @@ async function crearAppEncendida(): Promise<INestApplication> {
     MCP_ENABLED: 'true',
     MCP_DEV_TOKEN: TOKEN,
     MCP_DEV_EMAIL: EMAIL,
+    MCP_USUARIOS: EMAIL,
     APP_BASE_URL: 'http://127.0.0.1',
     MCP_TOKEN_SECRET: 'secreto-de-los-tokens-del-mcp-de-prueba-0123456789',
     ENTRA_MCP_CLIENT_ID: 'e2e',

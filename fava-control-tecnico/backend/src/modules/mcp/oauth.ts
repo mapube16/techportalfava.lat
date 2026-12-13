@@ -196,13 +196,21 @@ export class OauthProvider implements OAuthServerProvider {
     return this.emitirCodigo(l, user);
   }
 
-  /** La URL de vuelta al cliente: con el codigo, o con access_denied si no es A ni S. */
+  /**
+   * Quien puede usar el MCP: activo, A o S, y en MCP_USUARIOS. La regla vive SOLO aqui y
+   * la miran los tres sitios que dan o usan acceso: el codigo, la renovacion y el guard.
+   */
+  autorizado(user: User | null): user is User {
+    return !!user?.isActive && esAdmin(user.roles) && this.env.MCP_USUARIOS.includes(user.email.toLowerCase());
+  }
+
+  /** La URL de vuelta al cliente: con el codigo, o con access_denied si no esta autorizado. */
   private async emitirCodigo(l: Login, user: User | null): Promise<string> {
     const destino = new URL(l.redirectUri);
     if (l.clientState) destino.searchParams.set('state', l.clientState);
-    if (!user?.isActive || !esAdmin(user.roles)) {
+    if (!this.autorizado(user)) {
       destino.searchParams.set('error', 'access_denied');
-      destino.searchParams.set('error_description', 'Este usuario no tiene acceso al MCP de FAVA (solo administración).');
+      destino.searchParams.set('error_description', 'Esta cuenta no tiene acceso a FAVA desde Claude.');
       return destino.href;
     }
     const code = aleatorio();
@@ -273,9 +281,9 @@ export class OauthProvider implements OAuthServerProvider {
   }
 
   private async emitirTokens(clientId: string, userId: string, scopes: string[], resource: string | null) {
-    // Quien ya no es A ni S no renueva: el guard tambien lo corta, pero aqui no se le da nada.
+    // Quien ya no esta autorizado no renueva: el guard tambien lo corta, pero aqui no se le da nada.
     const user = await this.prisma.base.user.findUnique({ where: { id: userId } });
-    if (!user?.isActive || !esAdmin(user.roles)) throw new InvalidGrantError('Usuario sin acceso');
+    if (!this.autorizado(user)) throw new InvalidGrantError('Usuario sin acceso');
     const access_token = await new SignJWT({ client_id: clientId, scope: scopes.join(' ') })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(userId)
