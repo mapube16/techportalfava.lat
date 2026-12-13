@@ -1,5 +1,4 @@
-import { Logger, Module } from '@nestjs/common';
-import type { OnModuleInit } from '@nestjs/common';
+import { Logger, Module, type OnModuleInit } from '@nestjs/common';
 import { DailyEntriesModule } from '../daily-entries/daily-entries.module';
 import { KpisModule } from '../kpis/kpis.module';
 import { ProjectsModule } from '../projects/projects.module';

@@ -10,7 +10,7 @@ import {
   Put,
 } from '@nestjs/common';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
-import { Roles } from '../../common/auth/roles.decorator';
+import { Roles, esAdmin } from '../../common/auth/roles.decorator';
 import { Phase } from '../../generated/prisma/enums';
 import type { UserModel } from '../../generated/prisma/models';
 import { camposOrden, opcional, texto } from './orders.dto';
@@ -80,7 +80,7 @@ export class ProjectsController {
   @Get()
   @Roles('T', 'A', 'S')
   listar(@CurrentUser() actor: UserModel) {
-    const admin = actor.roles.some((r) => r === 'A' || r === 'S');
+    const admin = esAdmin(actor.roles);
     // Tres proyecciones, no dos: el admin SIN rol A recibe la lista sin precio (precios.ts).
     return admin ? this.service.listar(vePrecios(actor)) : this.service.listarParaTecnico();
   }

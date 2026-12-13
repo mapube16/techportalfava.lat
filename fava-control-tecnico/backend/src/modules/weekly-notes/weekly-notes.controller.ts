@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CurrentUser } from '../../common/auth/current-user.decorator';
-import { Roles } from '../../common/auth/roles.decorator';
+import { Roles, esAdmin } from '../../common/auth/roles.decorator';
 import type { UserModel } from '../../generated/prisma/models';
 import { ESTADOS } from '../../common/estados';
 import type { Gasto } from './nota-pdf';
@@ -125,7 +125,7 @@ export class WeeklyNotesController {
     @Query('technicianId') technicianId: string | undefined,
     @Res() res: Response,
   ) {
-    const admin = actor.roles.some((r) => r === 'A' || r === 'S');
+    const admin = esAdmin(actor.roles);
     const tecnico = admin && technicianId ? technicianId : actor.technicianId;
     if (!tecnico || !UUID.test(tecnico)) throw new BadRequestException('TECNICO_INVALIDO');
     const iso = /^\d{4}-\d{2}-\d{2}$/;

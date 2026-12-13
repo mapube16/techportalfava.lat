@@ -8,6 +8,7 @@ import {
 import type { Role } from '../../generated/prisma/enums';
 import type { UserModel } from '../../generated/prisma/models';
 import { AuditService } from '../../common/audit/audit.service';
+import { esAdmin } from '../../common/auth/roles.decorator';
 import { PrismaService } from '../../common/prisma/prisma.service';
 
 /**
@@ -26,8 +27,6 @@ const CAMPOS = {
   /// encabezado (PUT /api/me/lang); aqui se expone para que Usuarios pueda verlo.
   lang: true,
 } as const;
-
-const esAdmin = (roles: Role[]) => roles.some((r) => r === 'A' || r === 'S');
 
 /** Los dos unicos @unique que una escritura de usuario puede violar. */
 type Conflicto = 'EMAIL_YA_REGISTRADO' | 'TECNICO_YA_VINCULADO';

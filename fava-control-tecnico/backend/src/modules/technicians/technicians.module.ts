@@ -8,7 +8,6 @@ import { TechniciansService } from './technicians.service';
   imports: [WeeklyNotesModule],
   controllers: [TechniciansController],
   providers: [TechniciansService, NotificationsService],
-  // El MCP lee el maestro con el mismo servicio que la pantalla.
-  exports: [TechniciansService],
+  exports: [TechniciansService], // lo lee el MCP
 })
 export class TechniciansModule {}
