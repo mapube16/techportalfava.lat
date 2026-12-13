@@ -97,16 +97,11 @@ describe('KpisService.utilizacion', () => {
     expect(u.futureExcluded).toBe(1220);
   });
 
-  /**
-   * Un día ENVIADO es un día trabajado: lo que falta es que un admin lo valide, no que
-   * ocurra. Contar solo los aprobados dejaba el tablero por detrás de la realidad en
-   * cuanto los técnicos empiezan a usar la app — y vacío durante la adopción.
-   */
-  it('los días enviados cuentan como ejecutados, y se dice cuántos esperan aprobación', async () => {
+  /** Solo cuenta lo aprobado (2026-12-12); lo enviado se informa aparte y no se suma. */
+  it('lo que espera aprobación se informa aparte y no entra en el indicador', async () => {
     const u = await servicioCon([fila('Ana', 'DC', 10)], 0, 4).utilizacion(2026);
     expect(u.productive).toBe(10);
+    expect(u.denominator).toBe(10);
     expect(u.pendingApproval).toBe(4);
-    // El pendiente es un SUBCONJUNTO de lo contado, no algo que se sume aparte.
-    expect(u.pendingApproval).toBeLessThanOrEqual(u.denominator);
   });
 });

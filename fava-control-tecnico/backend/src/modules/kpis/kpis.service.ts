@@ -129,10 +129,9 @@ export interface Utilizacion {
   /** Días futuros que el Excel dejó pre-rellenados y que NO entran. Se muestra en pantalla. */
   futureExcluded: number;
   /**
-   * Cuántos de los días contados están todavía en `submitted`, esperando que un admin
-   * los apruebe. Se cuenta y se devuelve en vez de esconderlo: el indicador incluye
-   * trabajo que el técnico declaró y nadie ha validado aún, y quien lo lee tiene
-   * derecho a saber qué parte es.
+   * Cuántos días están en `submitted`, esperando que un admin los apruebe. NO entran
+   * en el indicador (solo cuenta lo aprobado): se devuelven para que quien lo lee sepa
+   * cuánto falta por validar y por qué el número puede ir por detrás de la semana.
    */
   pendingApproval: number;
   denominator: number;
@@ -170,20 +169,17 @@ export class KpisService {
    * sin despeinarse y lo que viaja son las ~1.500 combinaciones que existen de verdad,
    * no el producto cartesiano de proyectos × técnicos × meses × conceptos.
    *
-   * QUÉ CUENTA COMO EJECUTADO: `submitted` Y `approved`, no solo `approved`.
+   * QUÉ CUENTA COMO EJECUTADO: SOLO `approved` (decisión de negocio, 2026-12-12: «solo
+   * las jornadas aprobadas, las enviadas ella las tiene que aprobar»).
    *
-   * Antes era solo `approved` y con el histórico migrado daba igual — entró todo
-   * aprobado. Deja de dar igual en cuanto los técnicos usan la app: su semana se
-   * queda en `submitted` hasta que un admin la aprueba, así que el tablero iría
-   * siempre por detrás de la realidad y, durante la adopción, parecería vacío.
-   * Un día enviado ES un día trabajado; lo que falta es validarlo, no hacerlo.
+   * POR QUÉ EXISTE: hasta esa fecha estos KPIs contaban también `submitted`, para que
+   * el tablero no se quedara atrás durante la adopción, mientras el detalle del
+   * proyecto (`SoldDaysService.ejecutados`) contaba solo `approved`. Las dos pantallas
+   * daban cifras distintas del mismo proyecto (Sommerfeld: 73 en KPIs, 54 en el
+   * detalle). Ahora hay una sola regla en las dos, y lo que va por detrás se resuelve
+   * aprobando, no contando lo que nadie ha validado.
    *
-   * `draft` y `returned` siguen fuera, y por el mismo criterio: uno todavía se está
-   * escribiendo y el otro está en corrección. Ninguno de los dos es una afirmación
-   * del técnico de que la semana esté como debe.
-   *
-   * Cuántos de esos días esperan aprobación se devuelve aparte (`pendingApproval`
-   * en KPI-02), para que el número se pueda leer sin suponer que todo está validado.
+   * Lo que espera aprobación se devuelve aparte (`pendingApproval` en KPI-02).
    */
   async cuadricula(year: number | null): Promise<Cuadricula> {
     const [filas, conceptos] = await Promise.all([
@@ -198,7 +194,7 @@ export class KpisService {
           FROM daily_entries de
           JOIN technicians t ON t.id = de.technician_id
           LEFT JOIN projects p ON p.id = de.project_id
-         WHERE de.status IN ('submitted', 'approved')
+         WHERE de.status = 'approved'
            AND de.concept_code IS NOT NULL
            -- El Excel llego con 1.025 dias FUTUROS pre-rellenados (948 sin proyecto).
            -- «Dias registrados» debe contar trabajo hecho, no calendario por venir:
@@ -314,7 +310,7 @@ export class KpisService {
              COUNT(*)::int  AS days
         FROM daily_entries de
         JOIN technicians t ON t.id = de.technician_id
-       WHERE de.status IN ('submitted', 'approved')
+       WHERE de.status = 'approved'
          AND de.concept_code IS NOT NULL
          AND de.date <= CURRENT_DATE
          AND (${year}::int IS NULL OR EXTRACT(YEAR FROM de.date)::int = ${year}::int)
@@ -325,8 +321,8 @@ export class KpisService {
     // saber por qué la cuadrícula (KPI-07, que sí las muestra porque reproduce el pivot
     // de Andrea) y esta pantalla no dan el mismo total de días.
 
-    // La parte del indicador que aún no ha validado nadie. Mismo recorte que arriba
-    // (con concepto, no futura) para que sea un subconjunto honesto del denominador.
+    // Lo que aún no ha validado nadie y por eso no entra. Mismo recorte que arriba (con
+    // concepto, no futura): son los días que entrarían al aprobar.
     const [{ n: pendientes }] = await this.prisma.client.$queryRaw<{ n: number }[]>`
       SELECT COUNT(*)::int AS n
         FROM daily_entries
@@ -339,7 +335,7 @@ export class KpisService {
     const [{ n: futuras }] = await this.prisma.client.$queryRaw<{ n: number }[]>`
       SELECT COUNT(*)::int AS n
         FROM daily_entries
-       WHERE status IN ('submitted', 'approved')
+       WHERE status = 'approved'
          AND concept_code IS NOT NULL
          AND date > CURRENT_DATE
          AND (${year}::int IS NULL OR EXTRACT(YEAR FROM date)::int = ${year}::int)
@@ -422,8 +418,8 @@ export class KpisService {
        GROUP BY 1, 2, 3
     `;
 
-    // Mismo criterio de estado que el resto de la pantalla: un día enviado ya es un día
-    // trabajado, lo que falta es validarlo (ver `cuadricula`).
+    // Solo lo aprobado, como el resto de la pantalla y como el detalle del proyecto
+    // (ver `cuadricula`).
     const ejecutado = await this.prisma.client.$queryRaw<
       { project_id: string; role: string; phase: string | null; days: number }[]
     >`
@@ -436,7 +432,7 @@ export class KpisService {
         JOIN technicians t ON t.id = de.technician_id
         JOIN role_types rt ON rt.id = COALESCE(de.role_type_id, t.role_type_id)
        WHERE de.project_id IS NOT NULL
-         AND de.status IN ('submitted', 'approved')
+         AND de.status = 'approved'
          AND de.concept_code IS NOT NULL
          -- Un dia futuro NO es un dia ejecutado: sin este filtro, 77 dias del Excel
          -- pre-rellenado inflaban el «ejecutado» y el avance por proyecto — es decir,
@@ -461,7 +457,7 @@ export class KpisService {
         JOIN technicians t ON t.id = de.technician_id
         JOIN role_types rt ON rt.id = COALESCE(de.role_type_id, t.role_type_id)
        WHERE de.project_id IS NOT NULL
-         AND de.status IN ('submitted', 'approved')
+         AND de.status = 'approved'
          AND de.concept_code IS NOT NULL
          AND de.date <= CURRENT_DATE
          AND (${year}::int IS NULL OR EXTRACT(YEAR FROM de.date)::int = ${year}::int)
@@ -526,7 +522,7 @@ export class KpisService {
     const filas = await this.prisma.client.$queryRaw<{ year: number }[]>`
       SELECT DISTINCT EXTRACT(YEAR FROM date)::int AS year
         FROM daily_entries
-       WHERE status IN ('submitted', 'approved')
+       WHERE status = 'approved'
        ORDER BY 1 DESC
     `;
     return filas.map((f) => f.year);

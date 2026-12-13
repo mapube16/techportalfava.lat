@@ -32,13 +32,15 @@ const FECHA = (col: string, alias: string) => `
     'julio','agosto','septiembre','octubre','noviembre','diciembre'])[EXTRACT(MONTH FROM ${col})::int] AS ${alias}_largo`;
 const EN_FECHA = (alias: string) => [`{${alias}_iso}`, `{${alias}_ddmm}`, `{${alias}_largo}`];
 
-/** La definicion de negocio de vendido/ejecutado, escrita aparte de KpisService a proposito. */
+/**
+ * La definicion de negocio de vendido/ejecutado, escrita aparte de KpisService a proposito.
+ * Ejecutado = solo jornadas aprobadas (decision 2026-12-12).
+ */
 const VENDIDO_EJECUTADO = (donde: string) => `
   WITH v AS (SELECT o.project_id, SUM(sd.sold_days)::int AS sold
                FROM order_sold_days sd JOIN orders o ON o.id = sd.order_id GROUP BY 1),
        e AS (SELECT project_id, COUNT(*)::int AS executed FROM daily_entries
-              WHERE project_id IS NOT NULL AND status IN ('submitted', 'approved')
-                AND concept_code IS NOT NULL AND date <= CURRENT_DATE GROUP BY 1)
+              WHERE project_id IS NOT NULL AND status = 'approved' GROUP BY 1)
   SELECT p.name, v.sold, coalesce(e.executed, 0) AS executed,
          v.sold - coalesce(e.executed, 0) AS delta, coalesce(e.executed, 0) - v.sold AS exceso
     FROM projects p JOIN v ON v.project_id = p.id LEFT JOIN e ON e.project_id = p.id ${donde}`;

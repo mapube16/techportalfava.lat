@@ -148,6 +148,35 @@ describe('kpis: cuadrícula de días por concepto (KPI-07)', () => {
     expect((await grid(2026)).total).toBe(3);
   });
 
+  /**
+   * Decisión 2026-12-12: solo lo aprobado es ejecutado. Antes los KPIs contaban también
+   * lo enviado y el detalle del proyecto no, y la misma obra salía con dos cifras.
+   */
+  it('un día enviado NO cuenta hasta que se aprueba, y KPIs y detalle del proyecto dicen lo mismo', async () => {
+    const p = await crearProyecto();
+    const tec = await crearTecnico();
+    await jornadas({ technicianId: tec.id, projectId: p.id, conceptCode: 'DC', desde: '2026-01-01', n: 3 });
+    await ownerClient.dailyEntry.create({
+      data: {
+        technicianId: tec.id,
+        projectId: p.id,
+        date: new Date(Date.UTC(2026, 5, 1)),
+        conceptCode: 'DC',
+        status: 'submitted',
+        roleTypeId: ROL_TEST,
+      },
+    });
+
+    expect((await grid(2026)).total).toBe(3);
+    const kpi = (await http().get('/api/kpis/sold-vs-executed?year=2026').set(auth(tokenAdmin)).expect(200)).body;
+    expect(kpi.find((f: { id: string }) => f.id === p.id).executed).toBe(3);
+    const u = (await http().get('/api/kpis/utilization?year=2026').set(auth(tokenAdmin)).expect(200)).body;
+    expect(u.pendingApproval).toBe(1);
+    const detalle = (await http().get(`/api/projects/${p.id}`).set(auth(tokenAdmin)).expect(200)).body;
+    const enDetalle = detalle.unassigned.reduce((n: number, f: { executed: number }) => n + f.executed, 0);
+    expect(enDetalle).toBe(3);
+  });
+
   it('el filtro de año separa 2025 de 2026, y sin año van los dos juntos', async () => {
     const p = await crearProyecto();
     const tec = await crearTecnico();
