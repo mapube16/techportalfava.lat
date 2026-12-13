@@ -15,6 +15,7 @@ import type { TechniciansService } from '../technicians/technicians.service';
 import type { WeeklyNotesService } from '../weekly-notes/weekly-notes.service';
 import type { CambiosService } from './cambios.service';
 import type { CargasService } from './cargas.service';
+import type { InformesService } from './informes.service';
 import { ESCRITURAS } from './tools/escritura.tools';
 import { LECTURAS } from './tools/lectura.tools';
 
@@ -30,6 +31,7 @@ export interface Dependencias {
   fusion: FusionService;
   cambios: CambiosService;
   cargas: CargasService;
+  informes: InformesService;
 }
 
 /**
@@ -54,6 +56,9 @@ export interface Herramienta<E extends z.ZodRawShape> {
   /** El argumento con el id de lo que se confirma (una propuesta o una carga): la unidad
    *  de trabajo lo lleva al rastro (via = mcp, change_id = ese id). */
   confirma?: 'cambio' | 'carga';
+  /** El servicio abre sus propias unidades de trabajo (un informe: lee, cierra y escribe
+   *  el archivo sin retener conexion). Sin esto, toda la llamada es una. */
+  fueraDeTx?: true;
   ejecutar: (args: z.infer<z.ZodObject<E>>, quien: User, d: Dependencias) => Promise<unknown>;
 }
 
@@ -85,6 +90,8 @@ const QUE_HACER: Record<string, string> = {
   CARGA_CANCELADA: 'esa carga se cancelo; empieza otra con fava_iniciar_carga',
   CARGA_REPETIDA: 'ese mismo archivo ya se aplico en otra carga; no se aplica dos veces',
   CARGA_YA_APLICADA: 'una carga aplicada no se cancela',
+  INFORME_NO_ENCONTRADO: 'genéralo con fava_generar_informe',
+  PERIODO_REQUERIDO: 'la liquidacion pide `periodo` como YYYY-MM',
 };
 
 /** Todo el catalogo: lo que lee y lo que escribe. */
@@ -179,7 +186,9 @@ export function crearServidorMcp(quien: User, d: Dependencias): McpServer {
         const t0 = Date.now();
         try {
           const cambio = h.confirma ? (args as Record<string, string>)[h.confirma] : undefined;
-          const r = await d.prisma.conContexto(quien, () => h.ejecutar(args, quien, d), cambio);
+          const r = h.fueraDeTx
+            ? await h.ejecutar(args, quien, d)
+            : await d.prisma.conContexto(quien, () => h.ejecutar(args, quien, d), cambio);
           log.log(`${h.nombre} ok ${Date.now() - t0}ms`);
           return texto(h.lista ? pagina(r as unknown[], args as { limite: number }, h.tope) : r);
         } catch (e) {

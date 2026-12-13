@@ -131,6 +131,8 @@ describe('MCP fase 1 (e2e)', () => {
         'fava_confirmar_carga',
         'fava_consultar_jornadas',
         'fava_consultar_notas',
+        'fava_estado_informe',
+        'fava_generar_informe',
         'fava_iniciar_carga',
         'fava_posibles_duplicados',
         'fava_proponer_aprobar_nota',
@@ -637,6 +639,83 @@ describe('MCP fase 1 (e2e)', () => {
         expect(error(await llamar('fava_confirmar_carga', { carga: chat.carga }))).toMatch(/^CARGA_CANCELADA/);
       });
       expect(await ownerClient.dailyEntry.count()).toBe(0);
+    });
+  });
+
+  describe('informes (fase 5)', () => {
+    const base = () => url(encendida).replace(/\/mcp$/, '');
+    const bajar = (enlace: string) => fetch(`${base()}${new URL(enlace).pathname}`);
+    const hoja = async (r: Response, n = 0) => {
+      // Importado aqui y no arriba: tras el jest.resetModules() de crearAppEncendida, el
+      // exceljs de arriba resuelve tarde un readable-stream de otro registro y load() revienta.
+      const { default: Excel } = await import('exceljs');
+      const wb = new Excel.Workbook();
+      await wb.xlsx.load(Buffer.from(await r.arrayBuffer()) as never);
+      return (wb.worksheets[n].getSheetValues() as unknown[][]).filter(Boolean).map((f) => f.slice(1));
+    };
+
+    it('liquidación: baja el Excel por el enlace, mismos datos dan la misma huella y datos nuevos otra', async () => {
+      const p = await crearProyecto();
+      await crearJornadaAprobada({ technicianId: TEC_A, projectId: p.id, date: dia('2026-09-01') });
+      await conCliente(async (llamar) => {
+        const a = json(await llamar('fava_generar_informe', { tipo: 'liquidacion', periodo: '2026-09' }));
+        expect(a).toMatchObject({
+          tipo: 'liquidacion',
+          parametros: { periodo: '2026-09', modo: 'cut' },
+          version: 1,
+          archivo: 'liquidacion-2026-09.xlsx',
+        });
+        const r = await bajar(a.enlace);
+        expect([r.status, r.headers.get('content-disposition'), r.headers.get('cache-control')]).toEqual([
+          200,
+          'attachment; filename="liquidacion-2026-09.xlsx"',
+          'no-store',
+        ]);
+        const filas = await hoja(r);
+        const cab = filas[0] as string[];
+        const tecA = filas.find((f) => f[0] === 'Tecnico A')!;
+        expect([tecA[cab.indexOf('DC')], tecA[cab.indexOf('Total')]]).toEqual([1, 1]);
+        expect((await bajar(a.enlace)).status).toBe(200); // vale mientras viva
+
+        const b = json(await llamar('fava_generar_informe', { tipo: 'liquidacion', periodo: '2026-09' }));
+        expect([b.informe === a.informe, b.huella]).toEqual([false, a.huella]);
+        await crearJornadaAprobada({ technicianId: TEC_A, projectId: p.id, date: dia('2026-09-02') });
+        const c = json(await llamar('fava_generar_informe', { tipo: 'liquidacion', periodo: '2026-09' }));
+        expect(c.huella).not.toBe(a.huella);
+
+        const sin = await llamar('fava_generar_informe', { tipo: 'liquidacion' });
+        expect([sin.isError, textoDe(sin)]).toEqual([true, expect.stringMatching(/^PERIODO_REQUERIDO/)]);
+      });
+    });
+
+    it('vendido contra ejecutado: un proyecto por fila, solo lo aprobado, sin importes', async () => {
+      const p = await crearProyecto({ name: 'Informe Prueba' });
+      await crearJornadaAprobada({ technicianId: TEC_A, projectId: p.id, date: dia('2026-09-01') });
+      await conCliente(async (llamar) => {
+        const inf = json(await llamar('fava_generar_informe', { tipo: 'vendido_ejecutado', anio: 2026 }));
+        expect(inf.archivo).toBe('vendido-ejecutado-2026.xlsx');
+        const filas = await hoja(await bajar(inf.enlace));
+        expect(filas[0]).toEqual(['Proyecto', 'Activo', 'Fase en curso', 'Vendido', 'Ejecutado', 'Delta']);
+        expect(filas.find((f) => f[0] === 'Informe Prueba')).toEqual(['Informe Prueba', 'Sí', 'MONTAJE', 0, 1, -1]);
+      });
+    });
+
+    it('el enlace: caduca, otro usuario no ve el informe y pedir otro anula el anterior', async () => {
+      await conCliente(async (llamar) => {
+        const a = json(await llamar('fava_generar_informe', { tipo: 'vendido_ejecutado' }));
+        const b = json(await llamar('fava_estado_informe', { informe: a.informe }));
+        expect([b.huella, b.enlace === a.enlace]).toEqual([a.huella, false]);
+        expect([(await bajar(a.enlace)).status, (await bajar(b.enlace)).status]).toEqual([400, 200]);
+
+        await ownerClient.mcpInforme.update({ where: { id: a.informe }, data: { enlaceExpira: new Date(Date.now() - 1000) } });
+        const caducado = await bajar(b.enlace);
+        expect([caducado.status, await caducado.text()]).toEqual([400, expect.stringContaining('caducó')]);
+
+        const otro = await crearUsuario({ email: 'otro.informes@fava.local', displayName: 'Otro', roles: ['A'] });
+        await ownerClient.mcpInforme.update({ where: { id: a.informe }, data: { userId: otro.id } });
+        const ajeno = await llamar('fava_estado_informe', { informe: a.informe });
+        expect(textoDe(ajeno)).toMatch(/^INFORME_NO_ENCONTRADO/);
+      });
     });
   });
 });

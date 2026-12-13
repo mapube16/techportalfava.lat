@@ -229,56 +229,63 @@ export class LiquidacionService {
    * cantidades, igual que la pantalla.
    */
   async xlsx(period: string, mode: Modo, lang: string): Promise<Buffer> {
-    const liq = await this.liquidar(period, mode);
-    const es = lang !== 'it';
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet(`Liquidación ${period}`);
-
-    ws.columns = [
-      { header: es ? 'Técnico' : 'Tecnico', key: 'name', width: 30 },
-      { header: es ? 'Tipo' : 'Tipo', key: 'tipo', width: 10 },
-      ...liq.concepts.map((c) => ({ header: c.code, key: c.code, width: 8 })),
-      { header: 'Total', key: 'total', width: 8 },
-      { header: es ? 'Sin aprobar' : 'Da approvare', key: 'pending', width: 12 },
-      { header: es ? 'Estado' : 'Stato', key: 'state', width: 26 },
-    ];
-    ws.getRow(1).font = { bold: true };
-
-    const estado = (s: EstadoFila) =>
-      s.kind === 'ready'
-        ? es ? 'Listo' : 'Pronto'
-        : s.kind === 'unapproved'
-          ? es ? `${s.n} días sin aprobar` : `${s.n} giorni da approvare`
-          : s.kind === 'unsent'
-            ? es ? `${s.n} semanas sin enviar` : `${s.n} settimane non inviate`
-            : es ? 'Sin días' : 'Nessun giorno';
-
-    for (const r of liq.rows) {
-      const fila: Record<string, string | number> = {
-        name: r.name,
-        tipo: r.employmentType === 'EXTERNO' ? (es ? 'Externo' : 'Esterno') : es ? 'Interno' : 'Interno',
-        total: r.total,
-        pending: Object.values(r.cells).reduce((s, c) => s + c.pending, 0),
-        state: estado(r.state),
-      };
-      for (const c of liq.concepts) {
-        const cell = r.cells[c.code];
-        fila[c.code] = cell.approved === null ? '—' : cell.approved;
-      }
-      ws.addRow(fila);
-    }
-
-    // Fila de totales por concepto, en negrita: es lo que Andrea copia al final.
-    const tot: Record<string, string | number> = { name: es ? 'TOTAL' : 'TOTALE', total: liq.summary.dias };
-    for (const c of liq.concepts)
-      tot[c.code] = liq.rows.reduce((s, r) => s + (r.cells[c.code].approved ?? 0), 0);
-    ws.addRow(tot).font = { bold: true };
-
-    // Rango del corte, para que el archivo se explique solo fuera de la app.
-    ws.addRow([]);
-    ws.addRow([es ? `Periodo: ${liq.from} → ${liq.to}` : `Periodo: ${liq.from} → ${liq.to}`]);
-    ws.addRow([es ? 'Solo días aprobados. LR solo internos, NR solo externos.' : 'Solo giorni approvati. LR solo interni, NR solo esterni.']);
-
-    return Buffer.from(await wb.xlsx.writeBuffer());
+    return libroLiquidacion(await this.liquidar(period, mode), lang);
   }
+}
+
+/**
+ * El libro de una liquidación ya leída. Aparte de `xlsx` para que el informe del MCP lo
+ * arme fuera de la transacción: lee dentro, cierra y después escribe el archivo.
+ */
+export async function libroLiquidacion(liq: Liquidacion, lang: string): Promise<Buffer> {
+  const es = lang !== 'it';
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(`Liquidación ${liq.period}`);
+
+  ws.columns = [
+    { header: es ? 'Técnico' : 'Tecnico', key: 'name', width: 30 },
+    { header: es ? 'Tipo' : 'Tipo', key: 'tipo', width: 10 },
+    ...liq.concepts.map((c) => ({ header: c.code, key: c.code, width: 8 })),
+    { header: 'Total', key: 'total', width: 8 },
+    { header: es ? 'Sin aprobar' : 'Da approvare', key: 'pending', width: 12 },
+    { header: es ? 'Estado' : 'Stato', key: 'state', width: 26 },
+  ];
+  ws.getRow(1).font = { bold: true };
+
+  const estado = (s: EstadoFila) =>
+    s.kind === 'ready'
+      ? es ? 'Listo' : 'Pronto'
+      : s.kind === 'unapproved'
+        ? es ? `${s.n} días sin aprobar` : `${s.n} giorni da approvare`
+        : s.kind === 'unsent'
+          ? es ? `${s.n} semanas sin enviar` : `${s.n} settimane non inviate`
+          : es ? 'Sin días' : 'Nessun giorno';
+
+  for (const r of liq.rows) {
+    const fila: Record<string, string | number> = {
+      name: r.name,
+      tipo: r.employmentType === 'EXTERNO' ? (es ? 'Externo' : 'Esterno') : es ? 'Interno' : 'Interno',
+      total: r.total,
+      pending: Object.values(r.cells).reduce((s, c) => s + c.pending, 0),
+      state: estado(r.state),
+    };
+    for (const c of liq.concepts) {
+      const cell = r.cells[c.code];
+      fila[c.code] = cell.approved === null ? '—' : cell.approved;
+    }
+    ws.addRow(fila);
+  }
+
+  // Fila de totales por concepto, en negrita: es lo que Andrea copia al final.
+  const tot: Record<string, string | number> = { name: es ? 'TOTAL' : 'TOTALE', total: liq.summary.dias };
+  for (const c of liq.concepts)
+    tot[c.code] = liq.rows.reduce((s, r) => s + (r.cells[c.code].approved ?? 0), 0);
+  ws.addRow(tot).font = { bold: true };
+
+  // Rango del corte, para que el archivo se explique solo fuera de la app.
+  ws.addRow([]);
+  ws.addRow([es ? `Periodo: ${liq.from} → ${liq.to}` : `Periodo: ${liq.from} → ${liq.to}`]);
+  ws.addRow([es ? 'Solo días aprobados. LR solo internos, NR solo externos.' : 'Solo giorni approvati. LR solo interni, NR solo esterni.']);
+
+  return Buffer.from(await wb.xlsx.writeBuffer());
 }

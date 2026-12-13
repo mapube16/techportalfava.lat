@@ -13,9 +13,9 @@ casos reales (`backend/evals/faseN.ts`) contra `fava_eval`, la copia local de pr
 | KPIs: ejecutado = solo aprobadas | hecho | 2026773 |
 | Guía: aprobar y devolver notas como primera escritura de la fase 3 | hecho | (doc) |
 | Fase 2: OAuth propio | hecho: e2e 433/433, evals 51/51 con token OAuth | 84c98f6 |
-| Fase 3: escrituras (mcp_cambios, notas, corrección de orden, fusión, revertir) | hecho: e2e 443/443, evals críticos 9/9 y resto 15/15 | (con la 4) |
-| Fase 4: cargas de Excel | e2e 446/446; evals en curso | (con la 3) |
-| Fase 5: informes | pendiente | |
+| Fase 3: escrituras (mcp_cambios, notas, corrección de orden, fusión, revertir) | hecho: e2e 443/443, evals críticos 9/9 y resto 15/15 | 76f87a6 |
+| Fase 4: cargas de Excel | hecho: e2e 446/446, evals críticos 6/6 y resto 9/9 | 76f87a6 |
+| Fase 5: informes (liquidación, vendido/ejecutado) | hecho: e2e 449/449, evals crítico 3/3 y resto 12/12 | (este) |
 
 ## Decisiones tomadas por defecto (para la revisión final)
 
@@ -93,4 +93,25 @@ casos reales (`backend/evals/faseN.ts`) contra `fava_eval`, la copia local de pr
 - **Sin RLS en `mcp_cargas`**, como el OAuth: la página de subida busca la carga por su
   enlace antes de saber quién es. El servicio filtra por usuario en todo lo del MCP.
 - El rastro de la carga lleva el id de la carga como `change_id` y `via = mcp`.
+
+### Fase 5
+
+- **Dos informes por defecto, los que ya existen en la app**, mientras Andrea no diga
+  cuáles necesita: la liquidación del mes (la misma tabla que baja la pantalla, corte
+  26→25 o mes natural) y vendido contra ejecutado por proyecto, cargo y fase (KPI-01).
+  Ninguno lleva precios, así que no dependen del rol A.
+- **Solo Excel.** El parámetro `formato` de la guía no está: los dos informes son tablas
+  que Andrea reenvía. Un PDF es otra plantilla cuando lo pidan.
+- **Síncrono, sin cola**: `fava_generar_informe` devuelve el enlace ya. Lee en una unidad
+  de trabajo, arma el archivo sin conexión retenida (`fueraDeTx` en la herramienta) y
+  lo guarda en otra. `fava_estado_informe` no da un estado, sino un enlace nuevo.
+- **Huella de las celdas, no de los bytes**: el .xlsx es un zip con fechas, así que dos
+  archivos iguales nunca dan los mismos bytes. Misma versión de plantilla, mismos
+  parámetros y mismos datos dan la misma huella (lo comprueba un e2e).
+- **Enlace de 15 minutos, reutilizable mientras vive** (un navegador reintenta). Pedir
+  otro anula el anterior. Solo baja si el dueño sigue activo. Sin RLS en
+  `mcp_informes`, por lo mismo que `mcp_cargas`.
+- Los bytes se guardan en Postgres, como `note_pdfs`. No se borran: son KB por informe.
+- `pagina.ts` reúne lo que comparten cargas e informes: el hash, la forma del enlace y
+  cómo se crea un enlace de 15 minutos.
 

@@ -12,6 +12,7 @@ import { TechniciansService } from '../technicians/technicians.service';
 import { WeeklyNotesService } from '../weekly-notes/weekly-notes.service';
 import { CambiosService } from './cambios.service';
 import { CargasService } from './cargas.service';
+import { InformesService } from './informes.service';
 import { McpAuthGuard } from './mcp-auth.guard';
 import { type Dependencias, crearServidorMcp } from './servidor';
 
@@ -40,8 +41,9 @@ export class McpController {
     fusion: FusionService,
     cambios: CambiosService,
     cargas: CargasService,
+    informes: InformesService,
   ) {
-    this.d = { prisma, tecnicos, proyectos, jornadas, notas, kpis, auditoria, fusion, cambios, cargas };
+    this.d = { prisma, tecnicos, proyectos, jornadas, notas, kpis, auditoria, fusion, cambios, cargas, informes };
   }
 
   @Post()

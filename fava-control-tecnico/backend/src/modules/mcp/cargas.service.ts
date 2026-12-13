@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import ExcelJS from 'exceljs';
 import { AuditService } from '../../common/audit/audit.service';
@@ -9,9 +9,8 @@ import { ConceptCode } from '../../generated/prisma/enums';
 import type { UserModel as User } from '../../generated/prisma/models';
 import { DailyEntriesService, errorMedia } from '../daily-entries/daily-entries.service';
 import { aDate } from '../daily-entries/fecha';
+import { enlaceNuevo, sha } from './pagina';
 
-/** Cuanto vive el enlace de subida. */
-const VIDA_ENLACE_MS = 15 * 60_000;
 // ponytail: una carga se aplica en UNA transaccion de la llamada (10 s de techo). 200
 // jornadas caben de sobra (una hoja de notas son decenas); mas, en lotes con fila de control.
 export const MAX_FILAS = 200;
@@ -47,7 +46,6 @@ export const FORMATO =
 const SIN_PROYECTO: string[] = ['LR', 'NR', 'IL', 'OTRO'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const nombre = (s: string) => plano(s).replace(/\s+/g, ' ').trim();
-const sha = (b: Buffer | string) => createHash('sha256').update(b).digest('hex');
 
 /** Lo que el analisis dice de una fila. */
 interface Analizada {
@@ -146,16 +144,12 @@ export class CargasService {
       });
       return { carga: id, filas: filas.length, siguiente: 'Llama a fava_ver_carga y muestra la vista previa al usuario.' };
     }
-    const enlace = randomBytes(32).toString('base64url');
-    const expira = new Date(Date.now() + VIDA_ENLACE_MS);
-    await c.mcpCarga.create({
-      data: { id, userId: quien.id, tipo: 'jornadas', enlaceHash: sha(enlace), enlaceExpira: expira },
-      select: { id: true },
-    });
+    const { url, ...enlace } = enlaceNuevo(this.env.APP_BASE_URL!, 'cargas');
+    await c.mcpCarga.create({ data: { id, userId: quien.id, tipo: 'jornadas', ...enlace }, select: { id: true } });
     return {
       carga: id,
-      enlace: `${this.env.APP_BASE_URL!.replace(/\/+$/, '')}/cargas/${enlace}`,
-      caduca: expira.toISOString(),
+      enlace: url,
+      caduca: enlace.enlaceExpira.toISOString(),
       formato: FORMATO,
       siguiente:
         'Dale el enlace al usuario para que suba el Excel (un solo uso, 15 minutos). Cuando diga que ' +

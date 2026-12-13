@@ -179,4 +179,42 @@ export const ESCRITURAS: Herramienta<any>[] = [
     anotaciones: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     ejecutar: ({ carga }, quien, d) => d.cargas.cancelar(carga, quien),
   }),
+
+  // ── Informes (fase 5) ── Escriben solo su fila en mcp_informes, nunca datos de negocio.
+  escritura({
+    nombre: 'fava_generar_informe',
+    titulo: 'Generar un informe en Excel',
+    descripcion:
+      'Genera un informe oficial en Excel y devuelve un enlace de descarga de 15 minutos. Tipos: ' +
+      '`liquidacion` (días aprobados por técnico y concepto, la tabla de nómina; pide `periodo`) y ' +
+      '`vendido_ejecutado` (días vendidos contra ejecutados por proyecto, cargo y fase). Úsala solo ' +
+      'cuando pidan el archivo: una pregunta se contesta con las herramientas de lectura.',
+    entrada: {
+      tipo: z.enum(['liquidacion', 'vendido_ejecutado']),
+      periodo: z
+        .string()
+        .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+        .optional()
+        .describe('YYYY-MM, con liquidacion'),
+      modo: z
+        .enum(['cut', 'calendar'])
+        .optional()
+        .describe('Con liquidacion: cut (del 26 del mes anterior al 25, el de nómina; por defecto) o calendar (mes natural)'),
+      anio: z.number().int().min(2000).max(2100).optional().describe('Con vendido_ejecutado; sin año, todo el histórico'),
+    },
+    anotaciones: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    fueraDeTx: true,
+    ejecutar: ({ tipo, ...p }, quien, d) => d.informes.generar(quien, tipo, p),
+  }),
+
+  escritura({
+    nombre: 'fava_estado_informe',
+    titulo: 'Pedir otra vez el enlace de un informe',
+    descripcion:
+      'Un enlace nuevo (15 minutos) para un informe ya generado, si el anterior caducó; el anterior ' +
+      'deja de valer. No lo vuelve a generar: para datos al día, fava_generar_informe.',
+    entrada: { informe: ID.describe('El `informe` de fava_generar_informe') },
+    anotaciones: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
+    ejecutar: ({ informe }, quien, d) => d.informes.estado(informe, quien),
+  }),
 ];

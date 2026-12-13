@@ -96,6 +96,7 @@ model User {
   oauthRefreshTokens OauthRefreshToken[]
   mcpCambios         McpCambio[]
   mcpCargas          McpCarga[]
+  mcpInformes        McpInforme[]
 
   @@map("users")
 }
@@ -968,4 +969,25 @@ model OauthRefreshToken {
 
   @@index([userId])
   @@map("oauth_refresh_tokens")
+}
+
+/// Fase 5 del MCP: un informe generado, con sus bytes. Sin RLS: ver la migracion.
+model McpInforme {
+  id            String    @id @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// liquidacion | vendido_ejecutado
+  tipo          String
+  parametros    Json
+  version       Int
+  /// SHA-256 de las celdas: mismos parametros y version, misma huella.
+  huella        String
+  archivo       Bytes
+  archivoNombre String    @map("archivo_nombre")
+  enlaceHash    String?   @unique @map("enlace_hash")
+  enlaceExpira  DateTime? @map("enlace_expira")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("mcp_informes")
 }

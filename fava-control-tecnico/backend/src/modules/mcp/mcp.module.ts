@@ -6,12 +6,15 @@ import { jwksProvider } from '../../common/auth/jwks.provider';
 import { env } from '../../config/env';
 import { DailyEntriesModule } from '../daily-entries/daily-entries.module';
 import { KpisModule } from '../kpis/kpis.module';
+import { LiquidacionModule } from '../liquidacion/liquidacion.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { TechniciansModule } from '../technicians/technicians.module';
 import { WeeklyNotesModule } from '../weekly-notes/weekly-notes.module';
 import { CambiosService } from './cambios.service';
 import { CargasController } from './cargas.controller';
 import { CargasService } from './cargas.service';
+import { InformesController } from './informes.controller';
+import { InformesService } from './informes.service';
 import { McpAuthGuard } from './mcp-auth.guard';
 import { McpController } from './mcp.controller';
 import { OauthProvider } from './oauth';
@@ -29,13 +32,14 @@ import { OauthController } from './oauth.controller';
     DailyEntriesModule,
     WeeklyNotesModule,
     KpisModule,
+    LiquidacionModule,
     // El login del OAuth es el de la app: con el de desarrollo encendido, su servicio.
     ...(env.DEV_AUTH_ENABLED ? [DevAuthModule] : []),
   ],
-  controllers: [McpController, OauthController, CargasController],
+  controllers: [McpController, OauthController, CargasController, InformesController],
   // jwksProvider otra vez aqui: el de app.module no se exporta, y OauthProvider verifica
   // el id_token de Entra con las mismas claves (y el mismo override en tests).
-  providers: [McpAuthGuard, OauthProvider, jwksProvider, CambiosService, CargasService],
+  providers: [McpAuthGuard, OauthProvider, jwksProvider, CambiosService, CargasService, InformesService],
 })
 export class McpModule implements OnModuleInit {
   constructor(

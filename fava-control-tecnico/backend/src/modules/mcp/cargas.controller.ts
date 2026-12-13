@@ -4,10 +4,8 @@ import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { Public } from '../../common/auth/public.decorator';
 import { CargasService, FORMATO, MAX_BYTES } from './cargas.service';
-import { esc, plantilla } from './pagina';
+import { ENLACE, esc, plantilla } from './pagina';
 
-/** Un enlace es 32 bytes en base64url: lo que no tenga esa forma ni se busca. */
-const ENLACE = /^[A-Za-z0-9_-]{43}$/;
 const pagina = (cuerpo: string) => plantilla('Subir un archivo a FAVA', cuerpo);
 const caducado = () => pagina('<p class="error">Este enlace caducó o ya se usó. Pídele a Claude uno nuevo.</p>');
 
