@@ -11,6 +11,8 @@ export const ENTIDADES = [
   /** La matriz de vendidos. `entityId` es la ORDEN: la celda no tiene identidad propia. */
   'order_sold_days',
   'user',
+  /** Una carga del MCP aplicada (fase 4): cuantas jornadas entraron y de que archivo. */
+  'carga',
 ] as const;
 type Entidad = (typeof ENTIDADES)[number];
 
@@ -25,6 +27,9 @@ export const ACCIONES = [
   'return',
   'reopen',
   'sign',
+  /** Fusion de un proyecto duplicado en su principal, y su reversion (fase 3 del MCP). */
+  'merge',
+  'unmerge',
 ] as const;
 
 /**
@@ -111,6 +116,9 @@ export class AuditService {
         before: (r.before ?? null) as never,
         after: (r.after ?? null) as never,
         reason: r.reason ?? null,
+        // Del contexto y no de quien llama, como el actor: un servicio no puede decir
+        // que su cambio vino de la pantalla si lo ejecuto una propuesta del MCP.
+        ...(this.prisma.cambioId ? { via: 'mcp', changeId: this.prisma.cambioId } : {}),
       }],
     });
   }

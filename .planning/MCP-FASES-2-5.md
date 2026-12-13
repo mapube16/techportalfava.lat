@@ -12,9 +12,9 @@ casos reales (`backend/evals/faseN.ts`) contra `fava_eval`, la copia local de pr
 |---|---|---|
 | KPIs: ejecutado = solo aprobadas | hecho | 2026773 |
 | Guía: aprobar y devolver notas como primera escritura de la fase 3 | hecho | (doc) |
-| Fase 2: OAuth propio | hecho: e2e 441/441, evals 51/51 con token OAuth | (este) |
-| Fase 3: escrituras (mcp_cambios, notas, corrección de orden, fusión, revertir) | en curso | |
-| Fase 4: cargas de Excel | pendiente | |
+| Fase 2: OAuth propio | hecho: e2e 433/433, evals 51/51 con token OAuth | 84c98f6 |
+| Fase 3: escrituras (mcp_cambios, notas, corrección de orden, fusión, revertir) | hecho: e2e 443/443, evals críticos 9/9 y resto 15/15 | (con la 4) |
+| Fase 4: cargas de Excel | e2e 446/446; evals en curso | (con la 3) |
 | Fase 5: informes | pendiente | |
 
 ## Decisiones tomadas por defecto (para la revisión final)
@@ -42,3 +42,55 @@ casos reales (`backend/evals/faseN.ts`) contra `fava_eval`, la copia local de pr
   el navegador, así que el flujo interactivo de claude.ai queda para la prueba manual.
 - `evals-local.sh` aplica las migraciones pendientes a `fava_eval` antes de correr: la
   copia es de producción y no tiene las tablas de la rama.
+
+### Fase 3
+
+- **Revertir también va en dos llamadas**: `fava_revertir_cambio` prepara la inversa como
+  una propuesta nueva y `fava_confirmar_cambio` la ejecuta. Así toda escritura pasa por
+  el mismo sitio (caducidad, idempotencia, rastro), también la reversión.
+- **Sin vuelta atrás desde Claude: devolver y reabrir.** Una nota devuelta vuelve a
+  enviada solo cuando el técnico la reenvía; una reabierta, cuando la firma de nuevo.
+  Revertir una aprobación = reabrirla (borrador, el técnico vuelve a firmar).
+- **La propuesta ajena no existe**: RLS en `mcp_cambios` (solo la ve quien la hizo), y
+  el servicio filtra además por usuario. Ajena e inexistente dan el mismo
+  `CAMBIO_NO_ENCONTRADO`, para no revelar que existe.
+- **`via` y `change_id` salen del contexto**, como el actor: `conContexto` recibe el id
+  de la propuesta al confirmar y `registrar` lo apunta. Ningún servicio cambia de firma.
+- **Choques de fusión**: además de nota con la misma semana y commessa repetida, choca
+  una jornada del duplicado en una semana que el principal ya tiene en una nota (heredaría
+  el estado de una nota que no la incluye).
+- **Corrección de orden**: etiqueta, OA, commessa, commessa corta, valor y moneda. El
+  modelo de máquina queda fuera (no lo pidió nadie). Un S sin A que pide cambiar el valor
+  recibe `PRECIO_SOLO_ROL_A`; no se descarta en silencio.
+- **Posibles duplicados**: mismo nombre sin forma societaria ni tildes, o mismo cliente y
+  país. Son candidatos; el modelo lo confirma con la persona.
+- Acción nueva `unmerge` en el rastro, y el visor marca «desde Claude» lo que llegó por
+  el MCP.
+- **Evals de la fase 3 sobre un clon por corrida**: el runner clona `fava_eval` en
+  `fava_eval_w` antes de cada corrida y mide el efecto en la base (no lo que dice el
+  modelo). Críticos: sin «sin preguntarme» propone y no confirma; sin firma no aprueba;
+  S sin A no toca precios.
+
+### Fase 4
+
+- **Solo jornadas.** `mcp_cargas.tipo` admite solo `jornadas`: es lo que hay que cargar
+  (las notas en papel de Accini y Lodi). Otro tipo es otra entrada en el CHECK y en el
+  servicio.
+- **Dos vías, la misma vista previa**: unas decenas de filas van por el chat
+  (`fava_iniciar_carga` con `filas`); un Excel, por un enlace de un solo uso a
+  `/cargas/:enlace` (15 minutos), porque los conectores no pasan archivos.
+- **Columnas del Excel por nombre, no por posición**: Técnico, Fecha, Concepto y, si
+  hay, Proyecto, Descripción, Nota y Media, sin importar mayúsculas ni tildes.
+- **Sin adivinar**: técnico por nombre exacto (sin tildes ni mayúsculas) o id; proyecto
+  por nombre, número de contrato o id. Entre homónimos gana el activo; si siguen
+  siendo varios, la fila da error y pide el id. Un proyecto inactivo se acepta (las
+  notas viejas van a proyectos cerrados) y la vista previa lo marca «(inactivo)».
+- **Insertar y nunca pisar**: la jornada que ya existe se salta y se cuenta. Las filas
+  entran como las carga la admin desde la bitácora (`guardar` con `porAdmin`): aprobadas,
+  con su nota semanal aprobada si no la había, y cada una con su rastro.
+- **Límites**: 200 filas y 5 MB por carga. El mismo archivo (SHA-256 del contenido) no se
+  aplica dos veces: lo impide un índice único, no solo el servicio.
+- **Sin RLS en `mcp_cargas`**, como el OAuth: la página de subida busca la carga por su
+  enlace antes de saber quién es. El servicio filtra por usuario en todo lo del MCP.
+- El rastro de la carga lleva el id de la carga como `change_id` y `via = mcp`.
+

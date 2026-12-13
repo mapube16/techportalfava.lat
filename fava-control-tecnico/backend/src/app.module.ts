@@ -58,6 +58,7 @@ const staticRoot =
         '/api/{*path}',
         '/mcp',
         '/oauth/{*path}',
+        '/cargas/{*path}',
         '/.well-known/{*path}',
         '/authorize',
         '/token',

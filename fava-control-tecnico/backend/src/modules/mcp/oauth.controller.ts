@@ -4,17 +4,11 @@ import type { Response } from 'express';
 import { DevAuthService } from '../../common/auth/dev-auth.service';
 import { Public } from '../../common/auth/public.decorator';
 import { OauthProvider } from './oauth';
+import { esc, plantilla } from './pagina';
 
 /** Un id de login es 32 bytes en base64url: lo que no tenga esa forma ni se busca. */
 const ID = /^[A-Za-z0-9_-]{43}$/;
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-
-const pagina = (cuerpo: string) => `<!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>FAVA · Conectar Claude</title>
-<style>body{font:16px system-ui,sans-serif;max-width:24rem;margin:4rem auto;padding:0 1rem;color:#1f2937}
-input,button{display:block;width:100%;box-sizing:border-box;min-height:2.75rem;margin:.5rem 0;font:inherit;padding:.5rem}
-button{background:#1f2937;color:#fff;border:0;border-radius:.375rem}.error{color:#b91c1c}</style></head>
-<body><h1>Conectar Claude con FAVA</h1>${cuerpo}</body></html>`;
+const pagina = (cuerpo: string) => plantilla('Conectar Claude con FAVA', cuerpo);
 
 const formulario = (l: string, error?: string) =>
   pagina(`<p>Claude pide leer FAVA Control Técnico en tu nombre. Entra con tu usuario de la app.</p>

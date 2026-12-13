@@ -753,6 +753,8 @@ describe('weekly-notes: envío, aprobación, devolución y auditoría (Fase 4)',
     expect(dia.status).toBe('approved');
     const rastro = await ownerClient.auditLog.findFirstOrThrow({ where: { action: 'approve' } });
     expect(rastro.reason).toBe('El técnico ya no está en la empresa');
+    // Desde la pantalla: via app y sin propuesta del MCP (fase 3).
+    expect([rastro.via, rastro.changeId]).toEqual(['app', null]);
 
     // Y desde borrador (lo que queda tras desaprobar y corregir) también cierra.
     await http().post(`/api/weekly-notes/${nota.id}/reopen`).set(auth(tokenAdmin)).send({ reason: 'corregir' }).expect(201);

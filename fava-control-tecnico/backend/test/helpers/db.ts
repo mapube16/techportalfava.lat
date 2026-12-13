@@ -78,6 +78,8 @@ const TABLAS_TX = [
   // OAuth del MCP: los codigos y refrescos caen por CASCADE de users; los clientes y
   // los logins a medias, por este.
   'oauth_clients',
+  // Las propuestas del MCP (fase 3): caen por CASCADE de users, nombradas igual.
+  'mcp_cambios',
   'users',
 ] as const;
 

@@ -25,7 +25,7 @@ export interface Actor {
  * `app.user_id`: el rastro no puede firmar a alguien distinto de quien tiene la
  * conexion. Antes cada llamada a `registrar` lo copiaba a mano, en diez formas.
  */
-export const als = new AsyncLocalStorage<{ tx: TxClient; actor: Actor }>();
+export const als = new AsyncLocalStorage<{ tx: TxClient; actor: Actor; cambioId?: string }>();
 
 /** Lo que `conContexto` necesita de quien trabaja: el `req.user` tal cual, o el cron. */
 export type Quien = Pick<User, 'id' | 'displayName' | 'technicianId' | 'roles'>;
@@ -81,6 +81,11 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     return als.getStore()?.actor ?? null;
   }
 
+  /** La propuesta del MCP que esta unidad de trabajo ejecuta, si la hay (ver `conContexto`). */
+  get cambioId(): string | null {
+    return als.getStore()?.cambioId ?? null;
+  }
+
   /**
    * LA unidad de trabajo con RLS: una transaccion con las tres GUCs fijadas, `quien`
    * como actor en `als` y `fn` dentro. La usan el interceptor (una por peticion), el
@@ -92,8 +97,11 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
    * (otra conexion, un pooler en modo transaccion), se para aqui con
    * CONTEXTO_RLS_AUSENTE en vez de responder vacio. El TRUE (is_local) ata el contexto
    * a esta transaccion y no a la conexion, que vuelve al pool limpia.
+   *
+   * `cambioId`: la confirmacion de una propuesta del MCP. Viaja como el actor, para que
+   * cada fila de audit_log de esta unidad diga que vino de Claude y de que propuesta.
    */
-  conContexto<T>(quien: Quien, fn: (tx: TxClient) => Promise<T>): Promise<T> {
+  conContexto<T>(quien: Quien, fn: (tx: TxClient) => Promise<T>, cambioId?: string): Promise<T> {
     const admin = esAdmin(quien.roles) ? 'on' : 'off';
     return this.base.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT
@@ -103,7 +111,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       const [fila] = await tx.$queryRaw<{ uid: string | null }[]>`
         SELECT current_setting('app.user_id', TRUE) AS uid`;
       if (fila?.uid !== quien.id) throw new Error('CONTEXTO_RLS_AUSENTE');
-      return als.run({ tx, actor: { id: quien.id, name: quien.displayName } }, () => fn(tx));
+      return als.run({ tx, actor: { id: quien.id, name: quien.displayName }, cambioId }, () => fn(tx));
     });
   }
 }

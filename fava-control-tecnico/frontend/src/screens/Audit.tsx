@@ -72,6 +72,8 @@ function Que({ fila, t }: { fila: AuditRow; t: Dict }) {
         <span className="mt-[2px] inline-flex shrink-0">{hi(ic, { w: 14 })}</span>
         <span>{describir(fila, t)}</span>
       </div>
+      {/* Lo confirmo una persona desde Claude: el actor es ella, el canal es otro. */}
+      {fila.via === 'mcp' ? <div className="text-[11px] text-ink-3">{t.audit_via_mcp}</div> : null}
       {/* Una devolución sin su motivo no sirve de nada, y el motivo en columna propia
           dejaba las otras seis filas con un hueco. Va donde se lee. */}
       {fila.reason ? (

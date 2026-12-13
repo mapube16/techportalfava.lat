@@ -94,6 +94,8 @@ model User {
 
   oauthCodes         OauthCode[]
   oauthRefreshTokens OauthRefreshToken[]
+  mcpCambios         McpCambio[]
+  mcpCargas          McpCarga[]
 
   @@map("users")
 }
@@ -427,11 +429,73 @@ model AuditLog {
   /// sabe que acciones lo necesitan).
   reason String?
 
+  /// Por donde llego: 'app' (la pantalla) o 'mcp' (Claude). Lo pone `registrar` desde
+  /// el contexto, nunca quien llama.
+  via String @default("app")
+  /// La propuesta del MCP que se confirmo (mcp_cambios). Sin FK, como createdById.
+  changeId String? @map("change_id") @db.Uuid
+
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([entity, entityId])
   @@index([createdAt])
   @@map("audit_log")
+}
+
+/// Fase 3 del MCP: una escritura propuesta por Claude, que solo ejecuta
+/// fava_confirmar_cambio. RLS: solo la ve quien la hizo (migracion 20261214090000).
+model McpCambio {
+  id          String    @id @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  operacion   String
+  args        Json
+  /// Lo que habia al proponer: confirmar lo compara con lo que hay y, si cambio, se niega.
+  antes       Json
+  resumen     String
+  expiresAt   DateTime  @map("expires_at")
+  confirmedAt DateTime? @map("confirmed_at")
+  /// Lo que devolvio la ejecucion: un reintento de confirmar lo devuelve sin ejecutar.
+  resultado   Json?
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("mcp_cambios")
+}
+
+/// Fase 4 del MCP: un archivo (o filas del chat) esperando revision. Sin RLS: la
+/// pagina de subida lo busca por su enlace (migracion 20261215090000).
+model McpCarga {
+  id            String         @id @db.Uuid
+  userId        String         @map("user_id") @db.Uuid
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Que analizador lo lee. Hoy solo 'jornadas'.
+  tipo          String
+  /// esperando (el archivo) | lista (en staging) | aplicada | cancelada
+  estado        String         @default("esperando")
+  enlaceHash    String?        @unique @map("enlace_hash")
+  enlaceExpira  DateTime?      @map("enlace_expira")
+  archivoNombre String?        @map("archivo_nombre")
+  /// El mismo archivo no se aplica dos veces (indice unico parcial en la migracion).
+  archivoSha256 String?        @map("archivo_sha256")
+  resultado     Json?
+  createdAt     DateTime       @default(now()) @map("created_at")
+  appliedAt     DateTime?      @map("applied_at")
+  filas         McpCargaFila[]
+
+  @@index([userId])
+  @@map("mcp_cargas")
+}
+
+model McpCargaFila {
+  cargaId String   @map("carga_id") @db.Uuid
+  carga   McpCarga @relation(fields: [cargaId], references: [id], onDelete: Cascade)
+  /// La fila del archivo: los errores la citan.
+  n       Int
+  datos   Json
+
+  @@id([cargaId, n])
+  @@map("mcp_cargas_filas")
 }
 
 /// El buzon de salida de los avisos por correo.

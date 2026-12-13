@@ -44,6 +44,9 @@ export interface Voz {
   aud_project_create: string;
   aud_project_update: string;
   aud_project_deactivate: string;
+  aud_project_merge: string;
+  aud_project_unmerge: string;
+  aud_carga_create: string;
   aud_sold_update: string;
   aud_user_create: string;
   aud_user_update: string;
@@ -130,11 +133,18 @@ const editado = (a: Fila, t: Voz): string => {
  */
 const FRASE: Record<string, Partial<Record<string, keyof Voz>>> = {
   order: { create: 'aud_order_create', update: 'aud_order_update', delete: 'aud_order_delete' },
-  project: { create: 'aud_project_create', update: 'aud_project_update', deactivate: 'aud_project_deactivate' },
+  project: {
+    create: 'aud_project_create',
+    update: 'aud_project_update',
+    deactivate: 'aud_project_deactivate',
+    merge: 'aud_project_merge',
+    unmerge: 'aud_project_unmerge',
+  },
   order_sold_days: { update: 'aud_sold_update' },
   user: { create: 'aud_user_create', update: 'aud_user_update', deactivate: 'aud_user_deactivate' },
   technician: { create: 'aud_tech_create', update: 'aud_tech_update' },
   daily_entry: { update: 'aud_entry_update' },
+  carga: { create: 'aud_carga_create' },
 };
 
 /**

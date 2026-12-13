@@ -10,6 +10,7 @@ const t: Voz = {
   aud_role: 'rol', aud_added: 'añadió', aud_removed: 'quitó', aud_changed: 'cambió',
   aud_order_create: 'orden+', aud_order_update: 'orden~', aud_order_delete: 'orden-',
   aud_project_create: 'proyecto+', aud_project_update: 'proyecto~', aud_project_deactivate: 'proyecto off',
+  aud_project_merge: 'fusion', aud_project_unmerge: 'fusion deshecha', aud_carga_create: 'carga',
   aud_sold_update: 'vendidos~', aud_user_create: 'usuario+', aud_user_update: 'usuario~',
   aud_user_deactivate: 'usuario off', aud_tech_create: 'técnico+', aud_tech_update: 'técnico~',
   aud_entry_update: 'jornada~',
@@ -88,6 +89,8 @@ describe('describir', () => {
     assert.equal(describir(fila('order', 'update'), t), 'orden~');
     assert.equal(describir(fila('order', 'delete'), t), 'orden-');
     assert.equal(describir(fila('project', 'deactivate'), t), 'proyecto off');
+    assert.equal(describir(fila('project', 'merge'), t), 'fusion');
+    assert.equal(describir(fila('project', 'unmerge'), t), 'fusion deshecha');
     assert.equal(describir(fila('order_sold_days', 'update'), t), 'vendidos~');
     assert.equal(describir(fila('user', 'create'), t), 'usuario+');
     assert.equal(describir(fila('daily_entry', 'update'), t), 'jornada~');

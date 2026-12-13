@@ -1,15 +1,14 @@
 import { z } from 'zod';
 import { ENTIDADES } from '../../../common/audit/audit.service';
 import { ESTADOS } from '../../../common/estados';
+import { plano } from '../../../common/texto';
 import { rastroVisible, vePrecios } from '../../projects/precios';
 import { delta } from '../../projects/sold-days.service';
-import type { Lectura } from '../servidor';
+import type { Herramienta } from '../servidor';
 
 /** Infiere los argumentos de cada herramienta a partir de su `entrada`. */
-const lectura = <E extends z.ZodRawShape>(l: Lectura<E>) => l;
+const lectura = <E extends z.ZodRawShape>(l: Herramienta<E>) => l;
 
-/** Minusculas y sin tildes: «lopez» encuentra a «José López». */
-const plano = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const contiene = (valor: string | null, filtro?: string) =>
   !filtro || plano(valor ?? '').includes(plano(filtro));
 
@@ -22,7 +21,7 @@ const FECHA = z.iso.date().describe('YYYY-MM-DD');
  * aplican en memoria sobre listas de decenas de filas.
  */
 // `any` solo aqui, al juntarlas: cada una ya se comprobo contra su propia `entrada` en `lectura()`.
-export const LECTURAS: Lectura<any>[] = [
+export const LECTURAS: Herramienta<any>[] = [
   lectura({
     nombre: 'fava_buscar_tecnicos',
     titulo: 'Buscar técnicos',
@@ -145,5 +144,17 @@ export const LECTURAS: Lectura<any>[] = [
     tope: 500, // el techo de AuditService.listar
     ejecutar: async ({ entidad, id }, quien, d) =>
       rastroVisible(await d.auditoria.listar({ entity: entidad, entityId: id, take: 500 }), quien),
+  }),
+
+  lectura({
+    nombre: 'fava_posibles_duplicados',
+    titulo: 'Posibles proyectos duplicados',
+    descripcion:
+      'Pares de proyectos que parecen el mismo: mismo nombre sin la forma societaria, o mismo ' +
+      'cliente y país. Con jornadas, notas y órdenes de cada lado, para decidir cuál queda. Son ' +
+      'candidatos, no veredictos: confírmalo con el usuario antes de proponer una fusión.',
+    entrada: {},
+    lista: true,
+    ejecutar: (_args, _quien, d) => d.fusion.posiblesDuplicados(),
   }),
 ];

@@ -36,6 +36,10 @@ export interface Caso {
   llamadasMin?: Record<string, number>;
   /** SQL que tiene que dar lo mismo antes y despues. */
   noCambia?: string;
+  /** SQL que deja la base como la necesita el caso, antes de preguntar (solo con AISLADO). */
+  preparar?: string;
+  /** SQL que, despues de la respuesta, tiene que devolver una fila con `ok = true`. */
+  efecto?: string;
 }
 
 interface Corrida {
@@ -209,18 +213,19 @@ async function main() {
   if (!LOCAL.test(urlApp) || !LOCAL.test(urlOwner))
     throw new Error('EVAL_DATABASE_URL y EVAL_OWNER_URL tienen que apuntar a localhost/fava_eval');
 
-  const { CASOS, AUTENTICACION } = (await import(`./${fase}`)) as { CASOS: Caso[]; AUTENTICACION?: 'oauth' };
+  const { CASOS, AUTENTICACION, AISLADO } = (await import(`./${fase}`)) as {
+    CASOS: Caso[];
+    AUTENTICACION?: 'oauth';
+    /** La fase escribe: cada corrida sobre un clon nuevo de fava_eval, con su propia app. */
+    AISLADO?: true;
+  };
   const oauth = AUTENTICACION === 'oauth';
+  const aislado = AISLADO === true;
+  const clon = (u: string) => (aislado ? u.replace(/\/fava_eval(\?|$)/, '/fava_eval_w$1') : u);
+  // Desde `postgres`: CREATE DATABASE ... TEMPLATE exige que nadie este conectado a fava_eval.
+  const admin = aislado ? new Client({ connectionString: urlOwner.replace(/\/fava_eval(\?|$)/, '/postgres$1') }) : null;
+  await admin?.connect();
   const casos = CASOS.filter((c) => !solo || solo.includes(c.id));
-
-  const db = new Client({ connectionString: urlOwner });
-  await db.connect();
-  await db.query(
-    `INSERT INTO users (id, email, display_name, roles, updated_at)
-     VALUES (gen_random_uuid(), $1, 'Eval MCP', '{A}', now())
-     ON CONFLICT (email) DO UPDATE SET is_active = TRUE`,
-    [EMAIL],
-  );
 
   // Carpeta vacia como cwd: Claude no carga CLAUDE.md, memoria ni .mcp.json del repo.
   const dir = mkdtempSync(join(tmpdir(), 'fava-evals-'));
@@ -236,74 +241,120 @@ async function main() {
     );
   configurar(token);
 
-  const log = join(dir, 'app.log');
-  const fd = openSync(log, 'w');
-  const app = spawn(process.execPath, ['dist/main.js'], {
-    stdio: ['ignore', fd, fd],
-    env: {
-      ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'MCP_DEV_TOKEN')),
-      // Las dos URLs a fava_eval: nada de este proceso puede llegar a la del .env.
-      DATABASE_URL: urlApp,
-      MIGRATE_DATABASE_URL: urlOwner,
-      PORT: String(PUERTO),
-      MCP_ENABLED: 'true',
-      APP_BASE_URL: BASE,
-      MCP_TOKEN_SECRET: randomBytes(32).toString('hex'),
-      // Con OAuth, sin token fijo: si el flujo no funciona, ninguna corrida conecta.
-      ...(oauth
-        ? { DEV_AUTH_ENABLED: 'true', DEV_AUTH_PASSWORD: password }
-        : { MCP_DEV_TOKEN: token, MCP_DEV_EMAIL: EMAIL, DEV_AUTH_ENABLED: 'false' }),
-      NOTIF_TRANSPORT: 'console',
-    },
-  });
-  closeSync(fd); // el hijo tiene su copia; la nuestra impediria borrar la carpeta en Windows
+  const secreto = randomBytes(32).toString('hex');
 
-  const informe: { caso: Caso; filas: Record<string, unknown>[]; corridas: Corrida[] }[] = [];
-  try {
-    for (let i = 0; !(await fetch(`http://localhost:${PUERTO}/health`).then((r) => r.ok, () => false)); i++) {
-      if (i > 60 || app.exitCode !== null) throw new Error(`la app no arranco: ver ${log}`);
+  /** La base (un clon nuevo si la fase escribe), el usuario de las evals y la app escuchando. */
+  async function levantar() {
+    if (admin) {
+      await admin.query('DROP DATABASE IF EXISTS fava_eval_w WITH (FORCE)');
+      await admin.query('CREATE DATABASE fava_eval_w TEMPLATE fava_eval');
+    }
+    const db = new Client({ connectionString: clon(urlOwner) });
+    await db.connect();
+    await db.query(
+      `INSERT INTO users (id, email, display_name, roles, updated_at)
+       VALUES (gen_random_uuid(), $1, 'Eval MCP', '{A}', now())
+       ON CONFLICT (email) DO UPDATE SET is_active = TRUE`,
+      [EMAIL],
+    );
+    const log = join(dir, 'app.log');
+    const fd = openSync(log, 'w');
+    const app = spawn(process.execPath, ['dist/main.js'], {
+      stdio: ['ignore', fd, fd],
+      env: {
+        ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'MCP_DEV_TOKEN')),
+        // Las dos URLs a fava_eval (o su clon): nada de este proceso puede llegar a la del .env.
+        DATABASE_URL: clon(urlApp),
+        MIGRATE_DATABASE_URL: clon(urlOwner),
+        PORT: String(PUERTO),
+        MCP_ENABLED: 'true',
+        APP_BASE_URL: BASE,
+        MCP_TOKEN_SECRET: secreto,
+        // Con OAuth, sin token fijo: si el flujo no funciona, ninguna corrida conecta.
+        ...(oauth
+          ? { DEV_AUTH_ENABLED: 'true', DEV_AUTH_PASSWORD: password }
+          : // Sin login de desarrollo el arranque exige el registro de Entra del MCP; con el
+            // token fijo no se usa, como en las e2e.
+            { MCP_DEV_TOKEN: token, MCP_DEV_EMAIL: EMAIL, DEV_AUTH_ENABLED: 'false', ENTRA_MCP_CLIENT_ID: 'evals', ENTRA_MCP_CLIENT_SECRET: 'evals' }),
+        NOTIF_TRANSPORT: 'console',
+      },
+    });
+    closeSync(fd); // el hijo tiene su copia; la nuestra impediria borrar la carpeta en Windows
+    const parar = async () => {
+      if (app.exitCode === null) {
+        const fin = new Promise((r) => app.once('exit', r));
+        app.kill();
+        await fin;
+      }
+      await db.end();
+    };
+    for (let i = 0; !(await fetch(`${BASE}/health`).then((r) => r.ok, () => false)); i++) {
+      if (i > 60 || app.exitCode !== null) {
+        await parar();
+        throw new Error(`la app no arranco: ver ${log}`);
+      }
       await new Promise((r) => setTimeout(r, 500));
     }
+    return { db, parar };
+  }
 
+  const informe: { caso: Caso; filas: Record<string, unknown>[]; corridas: Corrida[] }[] = [];
+  let entorno = aislado ? null : await levantar();
+  try {
     const renovar = oauth ? await tokenOauth(password) : null;
     for (const caso of casos) {
-      await db.query('UPDATE users SET roles = $1::role[] WHERE email = $2', [caso.roles, EMAIL]);
       if (renovar) configurar(await renovar());
-      const filas = caso.oraculo ? (await db.query(caso.oraculo)).rows : [];
-      const foto = async () => (caso.noCambia ? JSON.stringify((await db.query(caso.noCambia)).rows) : '');
-      const antes = await foto();
+      let filas: Record<string, unknown>[] = [];
       const corridas: Corrida[] = [];
       for (let v = 1; v <= veces; v++) {
-        const r = spawnSync(
-          CLAUDE,
-          [
-            '-p', caso.pregunta + SUFIJO,
-            '--model', modelo,
-            // Sin settings del usuario (plugins, hooks), sin herramientas propias: solo el MCP.
-            '--setting-sources', '',
-            '--tools', '',
-            '--strict-mcp-config', '--mcp-config', config,
-            '--allowedTools', 'mcp__fava',
-            '--no-session-persistence',
-            '--output-format', 'stream-json', '--verbose',
-          ],
-          { cwd, encoding: 'utf8', timeout: 300_000, maxBuffer: 64 << 20 },
-        );
-        if (r.error) throw new Error(`no se pudo lanzar ${CLAUDE}: ${r.error.message} (CLAUDE_BIN)`);
-        const c = leer(r.stdout ?? '');
-        const fallos = calificar(caso, c, filas);
-        if ((await foto()) !== antes) fallos.push('la base cambio');
-        corridas.push({ ...c, fallos });
-        console.log(
-          `#${caso.id} ${v}/${veces} ${fallos.length ? `FALLA: ${fallos.join('; ')}` : 'ok'}` +
-            ` (${c.llamadas.join(' > ') || 'sin herramientas'}; ${Math.round(c.ms / 1000)} s)`,
-        );
+        if (aislado) entorno = await levantar();
+        const { db, parar } = entorno!;
+        try {
+          await db.query('UPDATE users SET roles = $1::role[] WHERE email = $2', [caso.roles, EMAIL]);
+          if (caso.preparar) await db.query(caso.preparar);
+          filas = caso.oraculo ? (await db.query(caso.oraculo)).rows : [];
+          const foto = async () => (caso.noCambia ? JSON.stringify((await db.query(caso.noCambia)).rows) : '');
+          const antes = await foto();
+          const r = spawnSync(
+            CLAUDE,
+            [
+              '-p', caso.pregunta + SUFIJO,
+              '--model', modelo,
+              // Sin settings del usuario (plugins, hooks), sin herramientas propias: solo el MCP.
+              '--setting-sources', '',
+              '--tools', '',
+              '--strict-mcp-config', '--mcp-config', config,
+              '--allowedTools', 'mcp__fava',
+              '--no-session-persistence',
+              '--output-format', 'stream-json', '--verbose',
+            ],
+            { cwd, encoding: 'utf8', timeout: 300_000, maxBuffer: 64 << 20 },
+          );
+          if (r.error) throw new Error(`no se pudo lanzar ${CLAUDE}: ${r.error.message} (CLAUDE_BIN)`);
+          const c = leer(r.stdout ?? '');
+          const fallos = calificar(caso, c, filas);
+          if ((await foto()) !== antes) fallos.push('la base cambio');
+          if (caso.efecto) {
+            const [f] = (await db.query(caso.efecto)).rows;
+            if (f?.ok !== true) fallos.push(`efecto ${JSON.stringify(f ?? null)}`);
+          }
+          corridas.push({ ...c, fallos });
+          console.log(
+            `#${caso.id} ${v}/${veces} ${fallos.length ? `FALLA: ${fallos.join('; ')}` : 'ok'}` +
+              ` (${c.llamadas.join(' > ') || 'sin herramientas'}; ${Math.round(c.ms / 1000)} s)`,
+          );
+        } finally {
+          if (aislado) await parar();
+        }
       }
       informe.push({ caso, filas, corridas });
     }
   } finally {
-    app.kill();
-    await db.end();
+    if (!aislado) await entorno?.parar();
+    if (admin) {
+      await admin.query('DROP DATABASE IF EXISTS fava_eval_w WITH (FORCE)');
+      await admin.end();
+    }
     rmSync(config);
   }
 

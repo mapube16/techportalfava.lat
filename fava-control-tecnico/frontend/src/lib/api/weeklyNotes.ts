@@ -147,6 +147,9 @@ export interface AuditRow {
   before: unknown;
   after: unknown;
   reason: string | null;
+  /** `mcp` = lo confirmo alguien desde Claude (fase 3); `changeId` es esa propuesta. */
+  via?: 'app' | 'mcp';
+  changeId?: string | null;
   createdAt: string;
 }
 

@@ -5,10 +5,13 @@ import { AuditService } from '../../common/audit/audit.service';
 import { Public } from '../../common/auth/public.decorator';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { DailyEntriesService } from '../daily-entries/daily-entries.service';
+import { FusionService } from '../projects/fusion.service';
 import { KpisService } from '../kpis/kpis.service';
 import { ProjectsService } from '../projects/projects.service';
 import { TechniciansService } from '../technicians/technicians.service';
 import { WeeklyNotesService } from '../weekly-notes/weekly-notes.service';
+import { CambiosService } from './cambios.service';
+import { CargasService } from './cargas.service';
 import { McpAuthGuard } from './mcp-auth.guard';
 import { type Dependencias, crearServidorMcp } from './servidor';
 
@@ -34,8 +37,11 @@ export class McpController {
     notas: WeeklyNotesService,
     kpis: KpisService,
     auditoria: AuditService,
+    fusion: FusionService,
+    cambios: CambiosService,
+    cargas: CargasService,
   ) {
-    this.d = { prisma, tecnicos, proyectos, jornadas, notas, kpis, auditoria };
+    this.d = { prisma, tecnicos, proyectos, jornadas, notas, kpis, auditoria, fusion, cambios, cargas };
   }
 
   @Post()
