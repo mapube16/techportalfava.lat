@@ -125,6 +125,27 @@ describe('MCP fase 1 (e2e)', () => {
       await comoRoles(['S']);
       expect(await nombres()).toEqual([...lecturas, 'fava_historial_cambios'].sort());
     });
+
+    it('las instrucciones dicen lo que el rol no ve, para que el modelo no lo niegue', async () => {
+      const instrucciones = () => conCliente(async (_l, c) => c.getInstructions() ?? '');
+      const IMPORTES = 'no tiene el rol A';
+      const HISTORIAL = '«Historial de cambios», que es solo del rol S';
+
+      const a = await instrucciones();
+      expect(a).toContain('NR no remunerado');
+      expect(a).toContain(HISTORIAL);
+      expect(a).not.toContain(IMPORTES);
+
+      await comoRoles(['S']);
+      const s = await instrucciones();
+      expect(s).toContain(IMPORTES);
+      expect(s).not.toContain(HISTORIAL);
+
+      await comoRoles(['A', 'S']);
+      const as = await instrucciones();
+      expect(as).not.toContain(IMPORTES);
+      expect(as).not.toContain(HISTORIAL);
+    });
   });
 
   describe('lecturas', () => {

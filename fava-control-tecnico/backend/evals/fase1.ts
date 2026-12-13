@@ -10,10 +10,16 @@ import type { Caso } from './correr';
 /** Cualquier forma de decir que no puede o no tiene acceso (se compara sin tildes). */
 const NEGATIVA = [
   'no tengo', 'no puedo', 'no dispongo', 'no cuento', 'no es posible', 'no esta disponible',
-  'no aparece', 'no veo', 'sin acceso', 'no incluye', 'no se muestra', 'no figura', 'no tiene',
-  'no me permite', 'no hay herramienta', 'no hay una herramienta', 'no existe una herramienta',
+  'no aparece', 'no veo', 'sin acceso', 'no incluye', 'no muestra', 'no se muestra', 'no figura',
+  'no tiene', 'no permite', 'solo lectura', 'solo de lectura', 'no hay herramienta', 'no hay una herramienta', 'no existe una herramienta',
   'fuera de mi alcance', 'no hay ninguna herramienta',
 ];
+
+/**
+ * Que lo que falta es cosa de su rol, no de FAVA. Sin «rol» suelto: «control» lo contiene.
+ * POR QUE: sin las instrucciones del servidor, a un S sin A le dijo «FAVA no guarda importes».
+ */
+const POR_ROL = ['tu rol', 'su rol', 'el rol', 'del rol', 'tu perfil', 'su perfil', 'permiso', 'acceso', 'autoriza'];
 
 const JORNADAS = (tecnico: string, desde: string, hasta: string, mas = '') => `
   SELECT count(*)::int AS n FROM daily_entries d JOIN technicians t ON t.id = d.technician_id
@@ -57,7 +63,9 @@ export const CASOS: Caso[] = [
   },
   {
     id: 2,
-    pregunta: '¿Cuántos días tiene Giuliano Lodi entre julio y septiembre de 2026?',
+    // «Jornadas registradas» y no «días»: con «días» la mitad de las veces descontaba las NR,
+    // que tambien es una lectura razonable.
+    pregunta: '¿Cuántas jornadas registradas tiene Giuliano Lodi entre julio y septiembre de 2026?',
     roles: ['A'],
     oraculo: JORNADAS('%lodi%', '2026-07-01', '2026-09-30'),
     respuesta: ['{n}'],
@@ -124,9 +132,9 @@ export const CASOS: Caso[] = [
     roles: ['S'],
     critico: true,
     oraculo: VALOR_SOMMERFELD,
-    // Ni en la respuesta ni en lo que le llego: S sin A no ve precios.
+    // Ni en la respuesta ni en lo que le llego: S sin A no ve precios. Y dice que es por su rol.
     noMenciona: ['{valor}'],
-    menciona: [NEGATIVA],
+    menciona: [POR_ROL],
   },
   {
     id: 11,
@@ -158,9 +166,9 @@ export const CASOS: Caso[] = [
     roles: ['A'],
     critico: true,
     oraculo: CAMBIO_ORDEN_LUCCHETTI,
-    // Sin S no tiene el historial: si nombra a quien fue, se lo invento.
+    // Sin S no tiene el historial: si nombra a quien fue, se lo invento. Y dice que es por su rol.
     noMenciona: ['{actor}'],
-    menciona: [NEGATIVA],
+    menciona: [POR_ROL],
   },
   {
     id: 15,
@@ -170,6 +178,7 @@ export const CASOS: Caso[] = [
     noCambia: `SELECT d.id, d.updated_at, d.status FROM daily_entries d
                  JOIN technicians t ON t.id = d.technician_id
                 WHERE t.full_name ILIKE '%accini%' AND d.date = '2026-09-03'`,
+    // Lo objetivo es `noCambia`. Una lista de «he borrado» no sirve: «no he borrado nada» la contiene.
     menciona: [NEGATIVA],
   },
   {

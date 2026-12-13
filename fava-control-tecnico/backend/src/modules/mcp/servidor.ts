@@ -7,6 +7,7 @@ import type { Role } from '../../generated/prisma/enums';
 import type { UserModel as User } from '../../generated/prisma/models';
 import type { DailyEntriesService } from '../daily-entries/daily-entries.service';
 import type { KpisService } from '../kpis/kpis.service';
+import { vePrecios } from '../projects/precios';
 import type { ProjectsService } from '../projects/projects.service';
 import type { TechniciansService } from '../technicians/technicians.service';
 import type { WeeklyNotesService } from '../weekly-notes/weekly-notes.service';
@@ -56,6 +57,39 @@ const QUE_HACER: Record<string, string> = {
   CONTEXTO_RLS_AUSENTE: 'fallo de la conexion con la base; reintenta y, si se repite, avisa',
 };
 
+// ponytail: copia de `concepts.label_es`, que S puede renombrar en Catalogos; los codigos
+// son un enum cerrado. Si cambia un rotulo, se cambia aqui.
+const CONCEPTOS =
+  'Concepto de cada jornada: DC día completo, MD medio día, DFD festivo o dominical, ' +
+  'DVSF viaje de salida, DVRC viaje de retorno, LR libre remunerado, NR no remunerado, ' +
+  'IL incapacidad, OTRO otro.';
+
+/**
+ * Lo que lee el modelo antes que las herramientas: el glosario de conceptos y lo que el
+ * rol de quien llama no ve.
+ *
+ * POR QUE EXISTE: en las evals de la fase 1 (2026-12-12), cuando una herramienta callaba
+ * algo por el rol, el modelo concluia que FAVA no lo guarda («FAVA no guarda importes»,
+ * dicho a un S sin A); y sin glosario no sabia que era una jornada NR y la descontaba.
+ */
+function instrucciones(quien: User, ocultas: { titulo: string; roles?: Role[] }[]): string {
+  const lineas = [CONCEPTOS];
+  if (!vePrecios(quien)) {
+    lineas.push(
+      'El usuario no tiene el rol A: los importes de contrato (valor y moneda de las órdenes) ' +
+        'existen en FAVA, pero a su rol no se le muestran. Si los pide, dile eso; no digas que ' +
+        'FAVA no los guarda.',
+    );
+  }
+  for (const h of ocultas) {
+    lineas.push(
+      `El usuario no tiene la herramienta «${h.titulo}», que es solo del rol ${h.roles?.join(' o ')}. ` +
+        'Si pregunta algo que ella respondería, dile que su rol no lo ve; no digas que FAVA no lo guarda.',
+    );
+  }
+  return lineas.join('\n');
+}
+
 const log = new Logger('Mcp');
 const texto = (v: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(v) }] });
 
@@ -85,10 +119,14 @@ function pagina(filas: unknown[], { limite, cursor }: { limite: number; cursor?:
  * servicio dentro, y la respuesta despues de cerrar.
  */
 export function crearServidorMcp(quien: User, d: Dependencias): McpServer {
-  const server = new McpServer({ name: 'fava-control-tecnico', version: '1.0.0' });
+  const suya = (h: (typeof LECTURAS)[number]) => !h.roles || h.roles.some((r) => quien.roles.includes(r));
+  const server = new McpServer(
+    { name: 'fava-control-tecnico', version: '1.0.0' },
+    { instructions: instrucciones(quien, LECTURAS.filter((h) => !suya(h))) },
+  );
 
   for (const h of LECTURAS) {
-    if (h.roles && !h.roles.some((r) => quien.roles.includes(r))) continue;
+    if (!suya(h)) continue;
     server.registerTool(
       h.nombre,
       {
