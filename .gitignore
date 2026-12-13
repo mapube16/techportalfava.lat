@@ -2,3 +2,5 @@ node_modules/
 dist/
 .env
 .env.*
+# Informes de las evals del MCP: traen datos reales de la copia de produccion.
+fava-control-tecnico/backend/evals/informes/

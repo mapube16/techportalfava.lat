@@ -18,5 +18,5 @@
   // `prisma` ENTERO, no `prisma/seed.ts` a dedo: los scripts de ahi corren con `tsx` y
   // ninguno tiene por que acabar en `dist`. Excluirlos uno a uno es una lista que hay
   // que acordarse de mantener.
-  "exclude": ["node_modules", "dist", "test", "scripts", "prisma", "**/*.spec.ts"]
+  "exclude": ["node_modules", "dist", "test", "scripts", "prisma", "evals", "**/*.spec.ts"]
 }

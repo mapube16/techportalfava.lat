@@ -24,6 +24,6 @@
     "forceConsistentCasingInFileNames": true,
     "noFallthroughCasesInSwitch": false
   },
-  "include": ["src/**/*", "test/**/*", "prisma/**/*", "scripts/**/*"],
+  "include": ["src/**/*", "test/**/*", "prisma/**/*", "scripts/**/*", "evals/**/*"],
   "exclude": ["node_modules", "dist"]
 }
