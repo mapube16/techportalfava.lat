@@ -15,7 +15,7 @@ import request from 'supertest';
 import { ventana } from '../src/modules/daily-entries/fecha';
 import { createTestApp, crearUsuario } from './helpers/app';
 import { MAQ_TEST, ROL_TEST, TEC_A, TEC_B, disconnectAll, ownerClient, truncateAll } from './helpers/db';
-import { crearOrden, crearProyecto } from './helpers/fixtures';
+import { cerrarProyecto, crearOrden, crearProyecto } from './helpers/fixtures';
 import { signTestToken } from './helpers/tokens';
 
 const OID_A = 'oid-bitacora-tec-a';
@@ -220,7 +220,7 @@ describe('daily-entries: la semana, el dia y su idempotencia (BIT-01, BIT-02, BI
   it('un dia contra un proyecto CERRADO se sigue viendo con su nombre (para eso esta denormalizado)', async () => {
     const p = await proyectoConMaquina({ name: 'Obra Cerrada' });
     await guardar(DIA, { ...datos(), projectId: p.id, orderId: p.orderId }).expect(200);
-    await ownerClient.project.update({ where: { id: p.id }, data: { isActive: false } });
+    await cerrarProyecto(p.id);
 
     const { body } = await semana().expect(200);
     // El proyecto ya no sale del selector (GET /api/projects filtra activos), pero el

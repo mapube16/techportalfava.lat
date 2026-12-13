@@ -193,6 +193,7 @@ describe('sold-days: matriz vendido/ejecutado/delta (CAT-04)', () => {
       'clientNit',
       'contractNumber',
       'country',
+      'currentPhase',
       'id',
       'isActive',
       'locality',

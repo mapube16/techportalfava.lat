@@ -20,7 +20,7 @@ import request from 'supertest';
 import { ventana } from '../src/modules/daily-entries/fecha';
 import { createTestApp, crearUsuario } from './helpers/app';
 import { TEC_A, TEC_B, disconnectAll, ownerClient, truncateAll } from './helpers/db';
-import { crearOrden, crearProyecto } from './helpers/fixtures';
+import { crearOrden, crearProyecto, crearTecnico } from './helpers/fixtures';
 import { signTestToken } from './helpers/tokens';
 
 const OID_A = 'oid-miskpis-a';
@@ -40,6 +40,7 @@ describe('mis KPIs (Mi resumen)', () => {
   let proyectoId: string;
   let ordenUno: string;
   let ordenDos: string;
+  let tecAdmin: string;
 
   const http = () => request(app.getHttpServer());
   const auth = (t: string) => ({ authorization: `Bearer ${t}` });
@@ -73,6 +74,8 @@ describe('mis KPIs (Mi resumen)', () => {
     ]);
     ordenUno = o1.id;
     ordenDos = o2.id;
+    // Su propia ficha: `users.technician_id` es unico, un tecnico no tiene dos cuentas.
+    tecAdmin = (await crearTecnico({ fullName: 'Tecnico y admin' })).id;
 
     await Promise.all([
       crearUsuario({ email: 'miskpis-a@fava.local', entraOid: OID_A, roles: ['T'], technicianId: TEC_A }),
@@ -83,7 +86,7 @@ describe('mis KPIs (Mi resumen)', () => {
         email: 'miskpis-admin@fava.local',
         entraOid: OID_ADMIN,
         roles: ['T', 'A'],
-        technicianId: TEC_A,
+        technicianId: tecAdmin,
       }),
     ]);
   });
@@ -157,13 +160,13 @@ describe('mis KPIs (Mi resumen)', () => {
 
   it('una cuenta ADMIN+TECNICO sigue viendo SOLO lo suyo', async () => {
     // El caso que RLS no sujeta: `is_admin = 'on'` deja leer la bitacora entera.
-    await sembrarDia(TEC_A, dia(0), ordenUno);
+    await sembrarDia(tecAdmin, dia(0), ordenUno);
     await sembrarDia(TEC_B, dia(0), ordenDos);
     await sembrarDia(TEC_B, dia(1), ordenDos);
 
     const res = await mios(tokenAdmin).expect(200);
 
-    // Su ficha es TEC_A: un solo dia, no los tres de la casa.
+    // Su ficha es la suya: un solo dia, no los tres de la casa.
     expect(res.body.totalDays).toBe(1);
     expect(res.body.machines.map((m: { orderId: string }) => m.orderId)).toEqual([ordenUno]);
   });

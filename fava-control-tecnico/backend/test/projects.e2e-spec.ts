@@ -15,7 +15,7 @@ import request from 'supertest';
 import { createTestApp, crearUsuario } from './helpers/app';
 import { CUR_TEST, MAQ_TEST,
   ROL_TEST, TEC_A, TEC_B, disconnectAll, ownerClient, truncateAll } from './helpers/db';
-import { crearJornadaAprobada, crearOrden, crearProyecto } from './helpers/fixtures';
+import { cerrarProyecto, crearJornadaAprobada, crearOrden, crearProyecto } from './helpers/fixtures';
 import { signTestToken } from './helpers/tokens';
 
 const OID_SUPER = 'oid-proj-super';
@@ -647,7 +647,7 @@ describe('projects: encabezado de la Nota, Decimal como number y RBAC (CAT-03)',
       return p;
     };
 
-    it('un Tecnico recibe 200 y EXACTAMENTE las claves id, name y orders', async () => {
+    it('un Tecnico recibe 200 y EXACTAMENTE las claves id, name, currentPhase y orders', async () => {
       const p = await crearSecreto();
 
       const filas = await listarTec();
@@ -655,7 +655,8 @@ describe('projects: encabezado de la Nota, Decimal como number y RBAC (CAT-03)',
       expect(filas).toHaveLength(1);
       // Conjunto EXACTO, no «contractValue es undefined»: una errata en el nombre del
       // campo pasaria esa comprobacion sin enterarse de que el dato viaja igual.
-      expect(Object.keys(filas[0]).sort()).toEqual(['id', 'name', 'orders']);
+      // `currentPhase` si: la declara el tecnico desde la bitacora y no es comercial.
+      expect(Object.keys(filas[0]).sort()).toEqual(['currentPhase', 'id', 'name', 'orders']);
       expect(filas[0]).toMatchObject({ id: p.id, name: 'Obra visible para el tecnico' });
     });
 
@@ -692,7 +693,7 @@ describe('projects: encabezado de la Nota, Decimal como number y RBAC (CAT-03)',
     it('un proyecto DESACTIVADO no le llega al tecnico, y si al admin', async () => {
       const activo = await crearProyecto({ name: 'AAA sigue abierta' });
       const cerrado = await crearProyecto({ name: 'BBB ya cerrada' });
-      await ownerClient.project.update({ where: { id: cerrado.id }, data: { isActive: false } });
+      await cerrarProyecto(cerrado.id);
 
       // Las dos mitades en el mismo caso y contra el conteo del owner, no contra «> 0»:
       // un filtro que se llevara los dos por delante pasaria un `length >= 1`.
@@ -709,7 +710,7 @@ describe('projects: encabezado de la Nota, Decimal como number y RBAC (CAT-03)',
 
       const filas = await listarTec();
       expect(filas).toHaveLength(1);
-      expect(filas[0]).toEqual({ id: p.id, name: 'Obra sin maquinas', orders: [] });
+      expect(filas[0]).toEqual({ id: p.id, name: 'Obra sin maquinas', currentPhase: 'MONTAJE', orders: [] });
     });
 
     it('las ordenes llegan ordenadas por label, no por orden de insercion', async () => {

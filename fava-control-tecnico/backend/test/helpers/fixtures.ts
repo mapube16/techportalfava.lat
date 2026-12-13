@@ -1,7 +1,6 @@
 /**
- * Fixtures de los maestros de la Fase 2. Contrato CERRADO: lo consumen las waves 2 y 3
- * y ningun plan posterior lo modifica — si a un spec le falta un fixture, se lo define
- * en su propio archivo. Asi dos planes en paralelo no se pisan este archivo.
+ * Fixtures de los maestros. Aqui solo lo que comparten varios specs: un fixture que usa
+ * un spec solo se define en ese spec.
  *
  * Todo se siembra con `ownerClient` (superusuario, salta RLS): los fixtures no son el
  * sujeto del test. Lo que se prueba conectado como fava_app es el codigo, no la siembra.
@@ -57,6 +56,17 @@ export function crearProyecto(
       contractNumber: d.contractNumber ?? `34550${n}`,
     },
   });
+}
+
+/**
+ * Cierra un proyecto como lo haria Andrea. El trigger `proj_solo_fase_si_tecnico`
+ * frena tambien al owner sin `app.is_admin = 'on'` (un trigger no se salta como RLS).
+ */
+export function cerrarProyecto(id: string) {
+  return ownerClient.$transaction([
+    ownerClient.$executeRaw`SELECT set_config('app.is_admin', 'on', TRUE)`,
+    ownerClient.project.update({ where: { id }, data: { isActive: false } }),
+  ]);
 }
 
 /**
