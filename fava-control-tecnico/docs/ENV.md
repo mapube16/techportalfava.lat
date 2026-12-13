@@ -35,10 +35,13 @@ fallo intermitente en producción).
 | `NOTIF_FROM` | no | — | Buzón remitente. **Obligatoria con `graph`** |
 | `ENTRA_MAIL_CLIENT_ID` | no | — | Client ID del registro **dedicado al correo**. NO es `ENTRA_API_CLIENT_ID`. **Obligatoria con `graph`** |
 | `ENTRA_CLIENT_SECRET` | 🔴 sí | — | Secreto de ESE registro, para el flujo client-credentials de Graph. **Obligatoria con `graph`** |
-| `APP_BASE_URL` | no | — | Raíz pública de la app, para el enlace del correo. **Obligatoria con `graph`** |
-| `MCP_ENABLED` | no | `false` | **Solo local por ahora.** `true` registra el servidor MCP en `POST /mcp`. Solo acepta `true` o `false`; apagado, la ruta da 404. Railway no la tiene |
-| `MCP_DEV_TOKEN` | 🔴 sí | — | **Temporal.** Token fijo con el que Claude Code entra al MCP (`Authorization: Bearer …`). Obligatorio y de **32 caracteres o más** con el flag encendido. Se retira con el OAuth propio |
-| `MCP_DEV_EMAIL` | no | — | **Temporal.** Usuario en cuyo nombre actúa ese token. Tiene que existir, estar activo y tener rol A o S; se lee en cada llamada. Obligatorio con el flag encendido |
+| `APP_BASE_URL` | no | — | Raíz pública de la app (`https://<dominio>`, sin barra final). Sale en el enlace del correo y es el emisor y la audiencia del OAuth del MCP. **Obligatoria con `graph` y con `MCP_ENABLED=true`** |
+| `MCP_ENABLED` | no | `false` | **Solo local por ahora.** `true` registra el servidor MCP en `POST /mcp` y su servidor OAuth (`/authorize`, `/token`, `/register`, `/revoke`, `/.well-known/…`, `/oauth/…`). Solo acepta `true` o `false`; apagado, todas esas rutas dan 404. Railway no la tiene |
+| `MCP_TOKEN_SECRET` | 🔴 sí | — | Firma (HS256) de los tokens de acceso del MCP. **Obligatorio y de 32 caracteres o más** con el flag encendido. Generado al azar; cambiarlo invalida en el acto todos los accesos emitidos (los refrescos siguen valiendo y emiten uno nuevo) |
+| `ENTRA_MCP_CLIENT_ID` | no | — | Registro **D** (MCP) → *Application (client) ID* ([ENTRA-SETUP](./ENTRA-SETUP.md#registro-d--fava-mcp-conector-de-claude)). **Obligatoria con el flag encendido y sin login de desarrollo** |
+| `ENTRA_MCP_CLIENT_SECRET` | 🔴 sí | — | Secreto de ese registro, para canjear el código de Microsoft. Mismas condiciones que la anterior |
+| `MCP_DEV_TOKEN` | 🔴 sí | — | **Temporal y opcional.** Token fijo para Claude Code sin pasar por OAuth (`Authorization: Bearer …`). Si se pone, de **32 caracteres o más** y con `MCP_DEV_EMAIL`. El arranque avisa en `warn` mientras exista. Sirve a las evals y a la depuración local; en Railway no se pone |
+| `MCP_DEV_EMAIL` | no | — | **Temporal.** Usuario en cuyo nombre actúa ese token. Tiene que existir, estar activo y tener rol A o S; se lee en cada llamada. Obligatorio si hay `MCP_DEV_TOKEN` |
 
 **Por qué dos URLs de base de datos.** El rol que Railway entrega
 (`postgres`) es superusuario y dueño de las tablas: **salta RLS sin dejar ningún

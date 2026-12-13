@@ -75,6 +75,9 @@ const TABLAS_TX = [
   'projects',
   'technicians',
   'access_requests',
+  // OAuth del MCP: los codigos y refrescos caen por CASCADE de users; los clientes y
+  // los logins a medias, por este.
+  'oauth_clients',
   'users',
 ] as const;
 

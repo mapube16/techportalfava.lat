@@ -11,7 +11,7 @@
  * la misma copia. El informe completo queda en evals/informes/ (fuera de git: trae datos).
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -55,6 +55,61 @@ const LOCAL = /@(localhost|127\.0\.0\.1):\d+\/fava_eval(\?|$)/;
 const PUERTO = 3998;
 const EMAIL = 'eval.mcp@fava.local';
 const CLAUDE = process.env.CLAUDE_BIN ?? 'claude';
+const BASE = `http://localhost:${PUERTO}`;
+const VUELTA = 'http://127.0.0.1:9/callback';
+
+/**
+ * El token como lo consigue el conector de Claude (fase 2): registro del cliente,
+ * /authorize, el login de desarrollo, y el canje del codigo con PKCE. Claude en modo -p
+ * no abre navegador, asi que el runner hace de navegador y le pasa el token ya emitido.
+ */
+async function tokenOauth(password: string) {
+  const json = async (r: Response) => {
+    if (!r.ok) throw new Error(`OAuth ${r.url}: ${r.status} ${await r.text()}`);
+    return r.json() as Promise<Record<string, string>>;
+  };
+  const { client_id } = await json(
+    await fetch(`${BASE}/register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'evals', redirect_uris: [VUELTA], token_endpoint_auth_method: 'none',
+        grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'],
+      }),
+    }),
+  );
+  const verifier = randomBytes(32).toString('base64url');
+  const autorizar = new URL(`${BASE}/authorize`);
+  autorizar.search = new URLSearchParams({
+    response_type: 'code', client_id, redirect_uri: VUELTA, state: 'evals', resource: `${BASE}/mcp`,
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+  }).toString();
+  const l = new URL((await fetch(autorizar, { redirect: 'manual' })).headers.get('location') ?? BASE).searchParams.get('l');
+  const html = await (
+    await fetch(`${BASE}/oauth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ l: l ?? '', email: EMAIL, password }),
+    })
+  ).text();
+  const vuelta = /url=([^"]+)"/.exec(html)?.[1]?.replace(/&#38;/g, '&');
+  const code = vuelta && new URL(vuelta).searchParams.get('code');
+  if (!code) throw new Error(`OAuth: el login no devolvio codigo: ${html.slice(0, 200)}`);
+  const canjear = async (cuerpo: Record<string, string>) =>
+    json(
+      await fetch(`${BASE}/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id, resource: `${BASE}/mcp`, ...cuerpo }),
+      }),
+    );
+  let t = await canjear({ grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: VUELTA });
+  /** Un acceso nuevo por rotacion del refresco: el de 1 h no aguanta una corrida entera. */
+  return async () => {
+    t = await canjear({ grant_type: 'refresh_token', refresh_token: t.refresh_token });
+    return t.access_token;
+  };
+}
 
 /** Minusculas, sin tildes, guiones y espacios uniformes, numeros sin separador de miles. */
 const plano = (s: string) =>
@@ -154,7 +209,8 @@ async function main() {
   if (!LOCAL.test(urlApp) || !LOCAL.test(urlOwner))
     throw new Error('EVAL_DATABASE_URL y EVAL_OWNER_URL tienen que apuntar a localhost/fava_eval');
 
-  const { CASOS } = (await import(`./${fase}`)) as { CASOS: Caso[] };
+  const { CASOS, AUTENTICACION } = (await import(`./${fase}`)) as { CASOS: Caso[]; AUTENTICACION?: 'oauth' };
+  const oauth = AUTENTICACION === 'oauth';
   const casos = CASOS.filter((c) => !solo || solo.includes(c.id));
 
   const db = new Client({ connectionString: urlOwner });
@@ -171,30 +227,32 @@ async function main() {
   const cwd = join(dir, 'cwd');
   mkdirSync(cwd);
   const token = randomBytes(24).toString('hex');
+  const password = randomBytes(24).toString('hex');
   const config = join(dir, 'mcp.json');
-  writeFileSync(
-    config,
-    JSON.stringify({
-      mcpServers: {
-        fava: { type: 'http', url: `http://localhost:${PUERTO}/mcp`, headers: { Authorization: `Bearer ${token}` } },
-      },
-    }),
-  );
+  const configurar = (t: string) =>
+    writeFileSync(
+      config,
+      JSON.stringify({ mcpServers: { fava: { type: 'http', url: `${BASE}/mcp`, headers: { Authorization: `Bearer ${t}` } } } }),
+    );
+  configurar(token);
 
   const log = join(dir, 'app.log');
   const fd = openSync(log, 'w');
   const app = spawn(process.execPath, ['dist/main.js'], {
     stdio: ['ignore', fd, fd],
     env: {
-      ...process.env,
+      ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'MCP_DEV_TOKEN')),
       // Las dos URLs a fava_eval: nada de este proceso puede llegar a la del .env.
       DATABASE_URL: urlApp,
       MIGRATE_DATABASE_URL: urlOwner,
       PORT: String(PUERTO),
       MCP_ENABLED: 'true',
-      MCP_DEV_TOKEN: token,
-      MCP_DEV_EMAIL: EMAIL,
-      DEV_AUTH_ENABLED: 'false',
+      APP_BASE_URL: BASE,
+      MCP_TOKEN_SECRET: randomBytes(32).toString('hex'),
+      // Con OAuth, sin token fijo: si el flujo no funciona, ninguna corrida conecta.
+      ...(oauth
+        ? { DEV_AUTH_ENABLED: 'true', DEV_AUTH_PASSWORD: password }
+        : { MCP_DEV_TOKEN: token, MCP_DEV_EMAIL: EMAIL, DEV_AUTH_ENABLED: 'false' }),
       NOTIF_TRANSPORT: 'console',
     },
   });
@@ -207,8 +265,10 @@ async function main() {
       await new Promise((r) => setTimeout(r, 500));
     }
 
+    const renovar = oauth ? await tokenOauth(password) : null;
     for (const caso of casos) {
       await db.query('UPDATE users SET roles = $1::role[] WHERE email = $2', [caso.roles, EMAIL]);
+      if (renovar) configurar(await renovar());
       const filas = caso.oraculo ? (await db.query(caso.oraculo)).rows : [];
       const foto = async () => (caso.noCambia ? JSON.stringify((await db.query(caso.noCambia)).rows) : '');
       const antes = await foto();

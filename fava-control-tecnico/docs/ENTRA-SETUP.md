@@ -400,6 +400,55 @@ falta una, el proceso muere al arrancar y no a las 16:01 del viernes.
 
 ---
 
+## Registro D — `FAVA MCP` (conector de Claude)
+
+El conector de Claude entra al MCP por OAuth, y el servidor OAuth es la propia app: no
+le pide a Microsoft un token para el MCP, le pide **quién es la persona** y emite él el
+token. Por eso este registro es un cliente web corriente con `openid profile email`, y
+no expone ni consume ningún API.
+
+**Aparte del A, del B y del C** por la misma razón que el C: se revoca el acceso de
+Claude sin tocar el login de nadie ni el correo.
+
+> **Mientras `DEV_AUTH_ENABLED=true` no hace falta.** El OAuth del MCP pide entonces el
+> mismo correo y contraseña compartida que la app (`/oauth/login`). Este registro solo
+> se necesita el día que se apague el login de desarrollo.
+
+### D.1 — Crear el registro
+
+| Campo | Valor |
+|---|---|
+| Name | `FAVA MCP` |
+| Supported account types | **Accounts in this organizational directory only** (single tenant) |
+| Redirect URI | Plataforma **Web** (no SPA): `https://<dominio>/oauth/entra/callback` |
+
+Copiar el **Application (client) ID** → `ENTRA_MCP_CLIENT_ID`.
+
+### D.2 — Permisos y secreto
+
+- *API permissions*: `openid`, `profile`, `email` delegados de Microsoft Graph. Son los
+  que el portal deja por defecto junto a `User.Read`, que se puede quitar.
+- *Certificates & secrets* → **New client secret** → `ENTRA_MCP_CLIENT_SECRET`. Como el
+  del C, solo se ve una vez y caduca: anotar la fecha.
+
+### D.3 — Encender
+
+En el servicio `app` de Railway:
+
+```
+MCP_ENABLED             = true
+APP_BASE_URL            = https://<dominio de la app>
+MCP_TOKEN_SECRET        = <32+ caracteres al azar>
+ENTRA_MCP_CLIENT_ID     = <client id del registro D>
+ENTRA_MCP_CLIENT_SECRET = <el secreto de D.2>
+```
+
+Solo entran usuarios **activos con rol A o S** que ya hayan iniciado sesión en la app
+alguna vez (el usuario se busca por su `entra_oid`). Los demás vuelven a Claude con
+`access_denied`.
+
+---
+
 ## Fuentes
 
 - [Configure an application to expose a web API](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-configure-app-expose-web-apis)

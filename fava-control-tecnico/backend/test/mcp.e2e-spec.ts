@@ -21,7 +21,17 @@ const dia = (s: string) => new Date(`${s}T00:00:00Z`);
 
 async function crearAppEncendida(): Promise<INestApplication> {
   jest.resetModules();
-  Object.assign(process.env, { MCP_ENABLED: 'true', MCP_DEV_TOKEN: TOKEN, MCP_DEV_EMAIL: EMAIL });
+  // Desde la fase 2, encender el MCP exige tambien su OAuth: URL publica, secreto de los
+  // tokens y el registro de Entra (aqui de mentira: estas pruebas van con el token fijo).
+  Object.assign(process.env, {
+    MCP_ENABLED: 'true',
+    MCP_DEV_TOKEN: TOKEN,
+    MCP_DEV_EMAIL: EMAIL,
+    APP_BASE_URL: 'http://127.0.0.1',
+    MCP_TOKEN_SECRET: 'secreto-de-los-tokens-del-mcp-de-prueba-0123456789',
+    ENTRA_MCP_CLIENT_ID: 'e2e',
+    ENTRA_MCP_CLIENT_SECRET: 'e2e',
+  });
   const { Test } = await import('@nestjs/testing');
   const { AppModule } = await import('../src/app.module');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();

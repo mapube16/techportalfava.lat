@@ -9,7 +9,8 @@ import { DevAuthService } from './dev-auth.service';
  * app.module lo importa SOLO con DEV_AUTH_ENABLED=true. Apagado no deja rastro:
  * ni ruta, ni provider, ni par de claves local en el resolver JWKS.
  */
-@Module({ controllers: [DevAuthController], providers: [DevAuthService] })
+// Exporta el servicio: el login del OAuth del MCP comprueba la misma contraseña.
+@Module({ controllers: [DevAuthController], providers: [DevAuthService], exports: [DevAuthService] })
 export class DevAuthModule implements OnModuleInit {
   onModuleInit(): void {
     // En warn a proposito: quien mire los logs de arranque tiene que ver que

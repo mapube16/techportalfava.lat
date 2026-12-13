@@ -51,7 +51,20 @@ const staticRoot =
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 20 }]),
     // Express 5: el comodin es {*path}, no *. /mcp fuera: un GET ahi tiene que llegar
     // al 405 del MCP (o al 404 si esta apagado), no devolver el index.html de la SPA.
-    ServeStaticModule.forRoot({ rootPath: staticRoot, exclude: ['/api/{*path}', '/mcp'] }),
+    // Y las rutas del OAuth del MCP, que monta el SDK en la raiz.
+    ServeStaticModule.forRoot({
+      rootPath: staticRoot,
+      exclude: [
+        '/api/{*path}',
+        '/mcp',
+        '/oauth/{*path}',
+        '/.well-known/{*path}',
+        '/authorize',
+        '/token',
+        '/register',
+        '/revoke',
+      ],
+    }),
     PrismaModule,
     HealthModule,
     MeModule,

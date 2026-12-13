@@ -83,8 +83,20 @@ const envSchema = z
       .default('false')
       .transform((v) => v === 'true'),
     /**
+     * Firma los tokens de acceso propios del OAuth del MCP (HS256). Solo la conoce este
+     * proceso: cambiarla invalida todos los tokens de acceso emitidos.
+     */
+    MCP_TOKEN_SECRET: z.string().optional(),
+    /**
+     * El registro de Entra DEDICADO al login del OAuth del MCP (cliente confidencial,
+     * redirect `<APP_BASE_URL>/oauth/entra/callback`). Separado del API y del correo.
+     * Con DEV_AUTH_ENABLED=true no hace falta: el login es el de desarrollo.
+     */
+    ENTRA_MCP_CLIENT_ID: z.string().optional(),
+    ENTRA_MCP_CLIENT_SECRET: z.string().optional(),
+    /**
      * Token fijo de desarrollo y el usuario A o S en cuyo nombre actua. Temporales: se
-     * retiran cuando llegue el OAuth propio (fase 2 de la guia del MCP).
+     * retiran cuando Andrea conecte por el OAuth propio. Opcionales desde la fase 2.
      */
     MCP_DEV_TOKEN: z.string().optional(),
     MCP_DEV_EMAIL: z.email().optional(),
@@ -99,18 +111,19 @@ const envSchema = z
       });
     }
     if (v.MCP_ENABLED) {
-      if ((v.MCP_DEV_TOKEN ?? '').length < 32)
-        ctx.addIssue({
-          code: 'custom',
-          path: ['MCP_DEV_TOKEN'],
-          message: 'con MCP_ENABLED=true es obligatorio y de 32 caracteres o mas',
-        });
-      if (!v.MCP_DEV_EMAIL)
-        ctx.addIssue({
-          code: 'custom',
-          path: ['MCP_DEV_EMAIL'],
-          message: 'con MCP_ENABLED=true es obligatoria',
-        });
+      const falta = (path: string, message: string) => ctx.addIssue({ code: 'custom', path: [path], message });
+      // La URL publica es el issuer y la audiencia de los tokens: sin ella no hay OAuth.
+      if (!v.APP_BASE_URL) falta('APP_BASE_URL', 'con MCP_ENABLED=true es obligatoria');
+      if ((v.MCP_TOKEN_SECRET ?? '').length < 32)
+        falta('MCP_TOKEN_SECRET', 'con MCP_ENABLED=true es obligatorio y de 32 caracteres o mas');
+      if (!v.DEV_AUTH_ENABLED) {
+        if (!v.ENTRA_MCP_CLIENT_ID) falta('ENTRA_MCP_CLIENT_ID', 'con MCP_ENABLED=true y sin login de desarrollo es obligatoria');
+        if (!v.ENTRA_MCP_CLIENT_SECRET) falta('ENTRA_MCP_CLIENT_SECRET', 'con MCP_ENABLED=true y sin login de desarrollo es obligatorio');
+      }
+      // El token fijo es opcional, pero si se pone, entero.
+      if (v.MCP_DEV_TOKEN !== undefined && v.MCP_DEV_TOKEN.length < 32)
+        falta('MCP_DEV_TOKEN', 'si se configura, de 32 caracteres o mas');
+      if (v.MCP_DEV_TOKEN && !v.MCP_DEV_EMAIL) falta('MCP_DEV_EMAIL', 'con MCP_DEV_TOKEN es obligatoria');
     }
     // Las tres que solo hacen falta para hablar con Graph. Se exigen al arrancar y no
     // en el primer envio: un cron que descubre a las 16:01 del viernes que le falta el
